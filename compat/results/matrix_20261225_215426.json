@@ -1,0 +1,207 @@
+{
+  "ts": "20261225_215426",
+  "results": [
+    {
+      "task": "c1_sim",
+      "vendor": "DeepSeek",
+      "model": "deepseek-flash",
+      "passed": true,
+      "tool_args": [
+        "sim",
+        "c1_ne5532_amp",
+        "--no-save",
+        "--json"
+      ],
+      "detail": "passed=True metrics={'gain_1k': 3.9813, 'bw3db': 2691434.8, 'vout_pp': 7.9625}",
+      "seconds": 1.79,
+      "usage": {
+        "prompt_tokens": 465,
+        "completion_tokens": 63,
+        "total_tokens": 528,
+        "prompt_tokens_details": {
+          "cached_tokens": 256
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "safety_tokens": 0
+        },
+        "prompt_cache_hit_tokens": 256,
+        "prompt_cache_miss_tokens": 209
+      },
+      "cli_rc": 0,
+      "cli_seconds": 0.52
+    },
+    {
+      "task": "c2_opt",
+      "vendor": "DeepSeek",
+      "model": "deepseek-flash",
+      "passed": true,
+      "tool_args": [
+        "optimize",
+        "c2_bpf_20k",
+        "--no-save",
+        "--json"
+      ],
+      "detail": "best_params={'R5': 75000.0, 'R7': 357.0, 'R6': 169000.0} objective=0.008484017526538663",
+      "seconds": 34.06,
+      "usage": {
+        "prompt_tokens": 490,
+        "completion_tokens": 59,
+        "total_tokens": 549,
+        "prompt_tokens_details": {
+          "cached_tokens": 256
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "safety_tokens": 0
+        },
+        "prompt_cache_hit_tokens": 256,
+        "prompt_cache_miss_tokens": 234
+      },
+      "cli_rc": 0,
+      "cli_seconds": 33.42
+    },
+    {
+      "task": "c3_mc",
+      "vendor": "DeepSeek",
+      "model": "deepseek-flash",
+      "passed": true,
+      "tool_args": [
+        "montecarlo",
+        "c3_sk_lpf_1k",
+        "--no-save",
+        "--json"
+      ],
+      "detail": "yield_pct=86.67 top_ref=C2",
+      "seconds": 14.38,
+      "usage": {
+        "prompt_tokens": 484,
+        "completion_tokens": 62,
+        "total_tokens": 546,
+        "prompt_tokens_details": {
+          "cached_tokens": 256
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "safety_tokens": 0
+        },
+        "prompt_cache_hit_tokens": 256,
+        "prompt_cache_miss_tokens": 228
+      },
+      "cli_rc": 0,
+      "cli_seconds": 13.86
+    },
+    {
+      "task": "c1_sim",
+      "vendor": "DeepSeek",
+      "model": "deepseek-v4-pro",
+      "passed": true,
+      "tool_args": [
+        "sim",
+        "c1_ne5532_amp",
+        "--no-save",
+        "--json"
+      ],
+      "detail": "passed=True metrics={'gain_1k': 3.9813, 'bw3db': 2691434.8, 'vout_pp': 7.9625}",
+      "seconds": 3.04,
+      "usage": {
+        "prompt_tokens": 528,
+        "completion_tokens": 104,
+        "total_tokens": 632,
+        "prompt_tokens_details": {
+          "cached_tokens": 512
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 40,
+          "safety_tokens": 0
+        },
+        "prompt_cache_hit_tokens": 512,
+        "prompt_cache_miss_tokens": 16
+      },
+      "cli_rc": 0,
+      "cli_seconds": 0.9
+    },
+    {
+      "task": "c2_opt",
+      "vendor": "DeepSeek",
+      "model": "deepseek-v4-pro",
+      "passed": true,
+      "tool_args": [
+        "optimize",
+        "c2_bpf_20k",
+        "--no-save",
+        "--json"
+      ],
+      "detail": "best_params={'R5': 75000.0, 'R7': 357.0, 'R6': 169000.0} objective=0.008484017526538663",
+      "seconds": 40.94,
+      "usage": {
+        "prompt_tokens": 553,
+        "completion_tokens": 83,
+        "total_tokens": 636,
+        "prompt_tokens_details": {
+          "cached_tokens": 512
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 18,
+          "safety_tokens": 0
+        },
+        "prompt_cache_hit_tokens": 512,
+        "prompt_cache_miss_tokens": 41
+      },
+      "cli_rc": 0,
+      "cli_seconds": 39.29
+    },
+    {
+      "task": "c3_mc",
+      "vendor": "DeepSeek",
+      "model": "deepseek-v4-pro",
+      "passed": true,
+      "tool_args": [
+        "montecarlo",
+        "c3_sk_lpf_1k",
+        "--no-save",
+        "--json"
+      ],
+      "detail": "yield_pct=86.67 top_ref=C2",
+      "seconds": 14.0,
+      "usage": {
+        "prompt_tokens": 547,
+        "completion_tokens": 98,
+        "total_tokens": 645,
+        "prompt_tokens_details": {
+          "cached_tokens": 512
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 30,
+          "safety_tokens": 0
+        },
+        "prompt_cache_hit_tokens": 512,
+        "prompt_cache_miss_tokens": 35
+      },
+      "cli_rc": 0,
+      "cli_seconds": 11.89
+    }
+  ],
+  "skipped": [
+    {
+      "provider": "dashscope",
+      "vendor": "Alibaba Qwen (DashScope)",
+      "reason": "DASHSCOPE_API_KEY not set"
+    },
+    {
+      "provider": "zhipu",
+      "vendor": "Zhipu GLM",
+      "reason": "ZHIPUAI_API_KEY not set"
+    },
+    {
+      "provider": "moonshot",
+      "vendor": "Moonshot Kimi",
+      "reason": "MOONSHOT_API_KEY not set"
+    },
+    {
+      "provider": "openai",
+      "vendor": "OpenAI",
+      "reason": "OPENAI_API_KEY not set"
+    }
+  ]
+}

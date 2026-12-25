@@ -1,7 +1,7 @@
 # 目标验收表（A1–A10）
 
 > 对应 `docs/TASK.md` 第 7.2 节。每完成一项，把“状态”改为“通过/未通过”，并补上证据路径。
-> 最近更新：2026-12-25（W5 结束）
+> 最近更新：2026-12-25（W6 结束）
 
 | 编号 | 验收项 | 目标（可核验） | 验证方式 | 状态 | 证据 |
 |---|---|---|---|---|---|
@@ -12,9 +12,9 @@
 | A5 | 容差 MC | ≥60 样本；输出达标率、p5/p95、最敏感 3 器件；达标率 ≥90%（未达需给出根因与复验） | `mc.json` + `mc.md` | **通过**（W4） | `cases/c3_sk_lpf_1k/mc.json`、`mc.md`；基线 60 样本达标率 **86.67%（52/60）**，`fc_3db` p05=617.3/p95=686.0，最敏感 `C2`(−1.21)/`R2`(−0.50)/`R1`(−0.50)；根因 ±5% 电容 → 换 ±2% C0G 复验 **100%（60/60）**（`mc_improved.json`/`mc_improved.md`） |
 | A6 | 回写与复验 | 写回后重新导网表并仿真，与优化预测偏差 ≤1%；ERC/DRC 无新增错误 | 复验记录 + 对比报告 | **通过**（W5） | `cases/c2_bpf_20k/verify.json`、`netlist_verified.net`、`reports/c2_optimize_apply_*.md`、`tests/test_w5.py`；回写 R5/R7/R6 = 75kΩ/357Ω/169kΩ 后重新导网表+仿真：最大偏差 **0.00e+00**，约束 3/3 通过（ERC 未新增错误，见 W1 记录） |
 | A7 | 门禁与回滚 | 故意改坏后门禁拦截并自动回滚；快照校验和一致 | 运行记录 + 校验和 | **通过**（W5） | `runs/flows/c2_corrupt_rollback_*/state.json`、`steps/verify.json`；R5→750kΩ 后 `gain_20k`=0.100 门禁失败 → 自动回滚，`rollback.checksum_match: true`，工程恢复为 75kΩ/357Ω/169kΩ |
-| A8 | 三案例可复现 | 按 README 命令从干净环境跑通 C1–C3，结果与预期一致 | 复现记录 | 待完成（W6） | — |
-| A9 | 多模型兼容 | ≥3 家模型/宿主用同一版本、同一组案例跑通；注明模型名与版本、命令、预期、记录 | 兼容性矩阵表 | 待完成（W6） | — |
-| A10 | 交付完整 | 中文 README、目标验收表、视频、话题标签、连续 commit、架构/流程图 | 仓库检查 | 待完成（W7） | — |
+| A8 | 三案例可复现 | 按 README 命令从干净环境跑通 C1–C3，结果与预期一致 | 复现记录 | **通过**（W6） | `scripts/reproduce.py --tests` → **19/19 步通过**（`runs/reproduce/20261225_215445/summary.json`）；`docs/REPRODUCE.md`；`sim` 与已提交 `metrics.json` 偏差 `0.00e+00` |
+| A9 | 多模型兼容 | ≥3 家模型/宿主用同一版本、同一组案例跑通；注明模型名与版本、命令、预期、记录 | 兼容性矩阵表 | **进行中**（W6：1/3 家厂商） | `docs/MODEL_MATRIX.md`、`compat/results/matrix_20261225_215426.json`；DeepSeek `deepseek-flash` / `deepseek-v4-pro` 各 3/3 通过 + WorkBuddy 宿主（`deepseek-v4.1-flash-sg`）3/3；Qwen/GLM/Kimi/OpenAI 待 API key，harness 就绪 |
+| A10 | 交付完整 | 中文 README、目标验收表、视频、话题标签、连续 commit、架构/流程图 | 仓库检查 | **进行中**（W6：README/验收表/架构图/流程图/复现说明/矩阵已完成；演示视频与最终提交待 W7） | `README.md`、`docs/ARCHITECTURE.md`、`docs/architecture.png`、`docs/flow.png`、`docs/REPRODUCE.md`、`docs/MODEL_MATRIX.md` |
 
 ## W1 已核验的客观数字
 
@@ -90,3 +90,24 @@ ngspice AC 冒烟（`|V(OUT)|`，由 `sim_ac.cir` 实际运行得到）：
 **流程 `c2_corrupt_rollback`**：R5→750kΩ → `gain_20k`=0.100 门禁失败 → 自动回滚，`checksum_match: true`，工程恢复 75kΩ/357Ω/169kΩ，状态 `blocked`。
 
 **流程 `c2_verify_only`**：审批暂停于 `verify` → `flow resume` → `verify` ok、状态 `ok`。
+
+## W6 已核验的客观数字（复现 + 多模型矩阵）
+
+**`scripts/reproduce.py --tests`**：19/19 步通过（约 72 秒）
+
+| 分组 | 结果 |
+|---|---|
+| 三案例 `ir`/`map`/`spice`/`sim` | 12/12 PASS；`sim` 与已提交 `metrics.json` 的 `max_dev_vs_committed = 0.00e+00`，`passed` 一致（true / false / true） |
+| `optimize c2_bpf_20k` | `best_params={R5:75000, R7:357, R6:169000}`、`objective=0.008484` |
+| `montecarlo c3_sk_lpf_1k` | `yield_pct=86.67` |
+| `test_w1`–`test_w5` | 7 + 12 + 7 + 7 + 9 项 OK |
+
+**`scripts/model_matrix.py`（DeepSeek，2026-12-25）**
+
+| 模型 | c1_sim | c2_opt | c3_mc |
+|---|---|---|---|
+| `deepseek-flash` | PASS | PASS | PASS |
+| `deepseek-v4-pro` | PASS | PASS | PASS |
+| WorkBuddy 宿主 `deepseek-v4.1-flash-sg` | PASS | PASS | PASS（W1–W5 由该宿主驱动） |
+
+已测厂商 1/3（DeepSeek）；`compat/providers.json` 已列 Qwen/GLM/Kimi/OpenAI，待 key。

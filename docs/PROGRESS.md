@@ -239,3 +239,48 @@ ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通
 - 架构图/流程图（mermaid + PNG）；`README` 的"目标验收表"勾选 A1–A10；
 - 可选：按 E96 值替换 LCSC 料号的回写增强；
 - 验收目标：A8、A9 通过。
+
+---
+
+## W6 · 2026-12-25（提前完成）
+
+### 目标（任务书 W6）
+
+三案例端到端复跑脚本 + `docs/REPRODUCE.md`；多模型兼容矩阵（≥3 家模型/宿主）；架构图/流程图；README 验收表勾选；验收 A8、A9。
+
+### 完成情况
+
+- [x] `scripts/reproduce.py`：一键跑 `ir → map → spice → sim`（3 案例）→ `optimize`（C2）→ `montecarlo`（C3）→ 可选 `--tests` / `--flows`，并与已提交产物逐项对比；汇总写 `runs/reproduce/<ts>/summary.json`。
+- [x] `docs/REPRODUCE.md`：环境要求、一键复现、分步命令、带 LCEDA 的完整闭环、预期数字、常见问题。
+- [x] `compat/tasks.json` + `compat/providers.json` + `scripts/model_matrix.py`：3 个任务（C1 仿真、C2 优化、C3 容差），模型只能调用 `run_cli` 工具；harness 执行命令并核对 JSON 输出（不看模型口头回答）；结果写 `compat/results/matrix_<ts>.json` + `latest.json`；`docs/MODEL_MATRIX.md` 记录结果与复测方法。
+- [x] `docs/ARCHITECTURE.md` + `scripts/draw_diagrams.py` → `docs/architecture.png`（架构总览）、`docs/flow.png`（C2 闭环流程）。
+- [x] `cli sim` 增加 `--json` 兼容参数（修复矩阵 c1_sim 调用 `sim ... --json` 报错）。
+- [x] `tests/test_w6.py`：复现/矩阵产物、文档与图、compat 配置检查。
+
+### 验证结果（真实运行，2026-12-25）
+
+**复现（A8）**：`python scripts/reproduce.py --tests` → **19/19 步通过**（约 72 秒）
+
+| 分组 | 结果 |
+|---|---|
+| 三案例 `ir`/`map`/`spice`/`sim` | 12/12 PASS；`sim` 与已提交 `metrics.json` 偏差 `0.00e+00`；`passed` 一致（C1 true / C2 false / C3 true） |
+| `optimize c2_bpf_20k` | `best_params={R5:75000, R7:357, R6:169000}`、`objective=0.008484` |
+| `montecarlo c3_sk_lpf_1k` | `yield_pct=86.67` |
+| `test_w1`–`test_w5` | 7 + 12 + 7 + 7 + 9 项 OK |
+
+**多模型矩阵（A9，进行中）**：`python scripts/model_matrix.py` → **6/6 任务通过**（DeepSeek 2 个 API 模型 × 3 任务）；另 WorkBuddy 宿主（`deepseek-v4.1-flash-sg`）驱动 W1–W5 全部工作，记为第 3 行。已实测厂商 **1/3**（DeepSeek）；Qwen（DashScope）/ GLM / Kimi / OpenAI 因未设置 API key 跳过，harness 已就绪（设 `DASHSCOPE_API_KEY` 等即可复测）。
+
+### 踩过的坑与解法
+
+1. **矩阵 c1_sim 失败（no JSON output）**：harness 给 `sim` 自动追加 `--json`，但 `sim` 没有该参数 → argparse 报错无输出；给 `cli sim` 补 `--json`（与 optimize/montecarlo 对齐）。
+2. **`unittest` 输出在 stderr**：reproduce 取 stdout 末行得到空字符串 → 合并 stdout+stderr 取最后非空行。
+3. **流程图虚线穿过方框**：回滚箭头改为沿方框下方走线（下→左→上），并抬高审批标注。
+4. 矩阵旧结果（失败的 215223、部分 215234）已删除，只保留最终 6/6 的 `matrix_20261225_215426.json` + `latest.json`。
+
+### 下周（W7）计划
+
+- 演示视频（1–3 分钟分镜脚本 + 录屏：问题 → 操作 → 结果 → 亮点 → 数据）；
+- README 定稿（验收表全勾选/说明）、`docs/SUBMIT.md`（提交清单：仓库、话题、视频链接、模型记录）；
+- 最终回归：`reproduce --tests`、`test_w6`、`flow` 冒烟；确认 `git log` 连续提交记录；
+- 可选：按 E96 值替换 LCSC 料号的回写增强、PPT/一页项目卡；
+- 验收目标：A10 完成（视频/提交材料），A9 视 API key 补齐情况。

@@ -5,8 +5,8 @@
 
 **参赛话题：`#嘉立创EDA AI生态热身赛`** ｜ 赛道：**AI Agent 赛道** ｜ 周期：2026-12-25 ~ 2027-02-12
 
-> 当前状态：**W5 完成（2026-12-25）** —— W1 桥接/3 个 `.eprj3` 案例；W2 网表→IR→模型→ngspice；W3 仿真+指标+约束门禁；W4 优化（C2 → 75k/357/169k）+ 容差蒙特卡洛（C3）；W5 回写+复验（偏差 0）+ 门禁回滚（校验和一致）+ YAML 流程（审批/续跑）。
-> 进度与周报见 [`docs/PROGRESS.md`](docs/PROGRESS.md)，目标验收表见 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)，完整任务书见 [`docs/TASK.md`](docs/TASK.md)。
+> 当前状态：**W6 完成（2026-12-25）** —— W1 桥接/3 个 `.eprj3` 案例；W2 网表→IR→模型→ngspice；W3 仿真+指标+约束门禁；W4 优化（C2 → 75k/357/169k）+ 容差蒙特卡洛（C3）；W5 回写+复验（偏差 0）+ 门禁回滚（校验和一致）+ YAML 流程；W6 一键复现（19/19）+ 多模型矩阵（DeepSeek 2 模型 6/6）+ 架构/流程图。
+> 进度与周报见 [`docs/PROGRESS.md`](docs/PROGRESS.md)，目标验收表见 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)，复现说明 [`docs/REPRODUCE.md`](docs/REPRODUCE.md)，多模型矩阵 [`docs/MODEL_MATRIX.md`](docs/MODEL_MATRIX.md)，架构 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，完整任务书 [`docs/TASK.md`](docs/TASK.md)。
 
 ## 它解决什么问题
 
@@ -24,6 +24,27 @@
 → 不达标：自动扫参/优化（E96 标准值）→ 经 lceda-pro 回写器件值
 → ERC/DRC + 仿真复验 → 前后对比报告 + 可回滚快照
 ```
+
+## 架构与流程
+
+![架构总览](docs/architecture.png)
+
+![C2 闭环流程](docs/flow.png)
+
+## 目标验收表（摘要，详细证据见 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)）
+
+| 编号 | 验收项 | 状态 | 关键证据 |
+|---|---|---|---|
+| A1 | CLI 桥接（open/save/网表/BOM/ERC；DRC 未纳入本版） | 部分通过 | W1：3 个案例工程；ERC 1 条预期警告（`IN` 单引脚） |
+| A2 | 网表解析与模型映射 | **通过** | 3 案例 `circuit_ir.json` / `mapping.json`；未映射显式告警 |
+| A3 | 仿真与指标 | **通过** | C1 增益 3.981（偏差 0.47%）、带宽 2.69 MHz、输出 7.963 V、失调 −3.49 mV、削顶 0 |
+| A4 | 优化（E96） | **通过** | C2 → R5=75k/R7=357/R6=169k：f0 +0.46%、Q −0.15%、增益 −0.24%，3/3 约束 |
+| A5 | 容差 MC | **通过** | C3 基线 86.67%（52/60），最敏感 `C2`；±2% C0G 复验 100% |
+| A6 | 回写与复验 | **通过** | 回写后重新导网表+仿真：最大偏差 0.00e+00，3/3 约束 |
+| A7 | 门禁与回滚 | **通过** | 改坏 R5 → `gain_20k`=0.100 → 自动回滚，`checksum_match=true` |
+| A8 | 三案例可复现 | **通过** | `scripts/reproduce.py --tests` → **19/19** |
+| A9 | 多模型兼容 | 进行中 | DeepSeek `deepseek-flash` / `deepseek-v4-pro` / WorkBuddy 宿主 3 行 9/9 通过；**1/3 家厂商**，待补 2 家 key |
+| A10 | 交付完整 | 进行中 | README/验收表/架构图/流程图/复现说明/矩阵已完成；演示视频与提交待 W7 |
 
 ## 三个测试案例（`.eprj3` 真实工程）
 
@@ -100,12 +121,17 @@ python -m lceda_sim_agent flow resume <run_id>              # 批准后继续：
 python -m lceda_sim_agent flow run c2_corrupt_rollback      # 故意改坏 → 门禁拦截 → 自动回滚
 python -m lceda_sim_agent flow status <run_id>
 
-# 9) 测试（W1–W5）
+# 9) W6：一键复现 + 多模型兼容矩阵
+python scripts/reproduce.py --tests          # 19 步：ir/map/spice/sim/optimize/montecarlo + tests（约 70 秒）
+python scripts/model_matrix.py               # 已配置 API key 的厂商/模型 × 3 任务（见 docs/MODEL_MATRIX.md）
+
+# 10) 测试（W1–W6）
 python tests/test_w1.py
 python tests/test_w2.py
 python tests/test_w3.py
 python tests/test_w4.py
 python tests/test_w5.py
+python tests/test_w6.py
 ```
 
 说明：
@@ -124,7 +150,20 @@ lceda-sim-agent/
 ├── docs/
 │   ├── TASK.md               # 参赛任务书（立项基线 v1.0）
 │   ├── ACCEPTANCE.md         # 目标验收表 A1–A10
-│   └── PROGRESS.md           # 周报与进度记录
+│   ├── PROGRESS.md           # 周报与进度记录
+│   ├── ARCHITECTURE.md       # 架构图/流程图（mermaid + PNG）
+│   ├── REPRODUCE.md          # 复现说明（命令 + 预期）
+│   ├── MODEL_MATRIX.md       # 多模型兼容矩阵
+│   ├── architecture.png      # 架构总览图
+│   └── flow.png              # C2 闭环流程图
+├── scripts/
+│   ├── reproduce.py          # 一键复现（管线 + 对比已提交产物 + 可选 tests）
+│   ├── model_matrix.py       # 多模型矩阵 harness（OpenAI 兼容 API + function calling）
+│   └── draw_diagrams.py      # 生成 docs/architecture.png、docs/flow.png
+├── compat/
+│   ├── providers.json        # 厂商/模型清单（key 从环境变量读取）
+│   ├── tasks.json            # 3 个矩阵任务与判定规则
+│   └── results/              # matrix_<ts>.json + latest.json
 ├── models/
 │   ├── opamp.lib             # 行为级运放（NE5532/TL072/OP07：单极点+压摆+摆幅+失调）
 │   └── discrete.lib          # 通用二极管/三极管模型
@@ -162,6 +201,7 @@ lceda-sim-agent/
 ├── tests/test_w3.py          # W3 测试（指标函数合成用例、三案例真实仿真、约束判定）
 ├── tests/test_w4.py          # W4 测试（E96 工具、参数覆盖、C2 优化结果、C3 蒙特卡洛结果、实时小样本 MC）
 ├── tests/test_w5.py          # W5 测试（复验产物、回写网表、报告、流程状态/回滚校验和、实时审批流程）
+├── tests/test_w6.py          # W6 测试（复现脚本、矩阵结果、文档/图、compat 配置）
 └── runs/                     # 运行产物（git 忽略）
 ```
 
@@ -263,14 +303,41 @@ lceda-sim-agent/
 - 产物：`cases/c2_bpf_20k/verify.json`、`netlist_verified.net`、`reports/*.md`；运行记录 `runs/flows/<run_id>/`（`state.json`、`events.jsonl`、`steps/*.json`、`report.md`）；快照 `runs/snapshots/`。
 - 测试：`tests/test_w5.py` 9 项全过（含实时审批流程）；`test_w1`–`test_w4` 全过。
 
-## 已知限制（W5 阶段）
+## W6 验证结果（2026-12-25，真实运行）
 
-- **回写只改器件的 `Value` 字段**（原理图/仿真值），BOM 里的 `Supplier Part`（立创料号）仍是原器件料号；真实下单前需要把料号也换成同阻值的 E96 料号（例如 75 kΩ 0603 1% 的 LCSC 料号）——列入 W6/后续改进；
+**一键复现（A8）**：`python scripts/reproduce.py --tests` → **19/19 步通过**（约 72 秒）
+
+| 分组 | 步骤 | 结果 |
+|---|---|---|
+| 三案例管线 | 每案例 `ir` / `map` / `spice` / `sim` | 3×4 步全部 PASS；`sim` 与已提交 `metrics.json` 的 `max_dev_vs_committed = 0.00e+00`，`passed` 标记一致（C1 true / C2 false / C3 true） |
+| 优化 | `optimize c2_bpf_20k --no-save --json` | `best_params = {R5: 75000, R7: 357, R6: 169000}`、`objective = 0.008484`（与 `opt.json` 一致） |
+| 容差 | `montecarlo c3_sk_lpf_1k --no-save --json` | `yield_pct = 86.67`（与 `mc.json` 一致） |
+| 测试 | `test_w1`–`test_w5` | 7 + 12 + 7 + 7 + 9 项全部 OK |
+
+汇总：`runs/reproduce/<ts>/summary.json`（本次 `20261225_215445`）。
+
+**多模型兼容矩阵（A9，部分完成）**：`python scripts/model_matrix.py`
+
+| 厂商 | 模型 / 宿主 | c1_sim | c2_opt | c3_mc | 证据 |
+|---|---|---|---|---|---|
+| DeepSeek | `deepseek-flash`（API） | PASS | PASS | PASS | `compat/results/matrix_20261225_215426.json` |
+| DeepSeek | `deepseek-v4-pro`（API） | PASS | PASS | PASS | 同上 |
+| DeepSeek（WorkBuddy 宿主） | `deepseek-v4.1-flash-sg` | PASS | PASS | PASS | 本仓库 W1–W5 由该宿主会话驱动完成（`git log`） |
+| 阿里云通义千问 / 智谱 GLM / Kimi / OpenAI | — | — | — | — | 未设置对应 API key（harness 已就绪，见 `docs/MODEL_MATRIX.md`） |
+
+**汇总**：已实测 1 家厂商（DeepSeek：2 个 API 模型 + 宿主，6/6 API 任务通过）；距 A9 目标（≥3 家）还差 2 家，补上 `DASHSCOPE_API_KEY` 等即可一条命令复测。
+
+**文档与图**：`docs/ARCHITECTURE.md` + `docs/architecture.png` + `docs/flow.png`（`scripts/draw_diagrams.py` 生成）；`docs/REPRODUCE.md`；`docs/MODEL_MATRIX.md`。
+
+## 已知限制（W6 阶段）
+
+- **A9 多模型兼容仅 1/3 家厂商**（DeepSeek）；需要其他厂商 API key 才能补齐矩阵；
+- **回写只改器件的 `Value` 字段**（原理图/仿真值），BOM 里的 `Supplier Part`（立创料号）仍是原器件料号；真实下单前需要把料号也换成同阻值的 E96 料号——列为后续改进；
 - 案例里的 NE5532 用行为级模型（GBW 10 MHz、SR 9 V/µs、Vos 0.5 mV、Rin 30 kΩ、Rout 30 Ω、摆幅裕量 1.5 V），不等同于厂商 SPICE 模型；
 - C3 复验用的 ±2% C0G 为建议规格（库里 C6476431 为 ±2% 1 nF，C3 现用 C17428932 为 ±5% 10 nF，采购时需换 ±2% 10 nF 或按实测容差）；
 - `sim_ac.cir` / `sim_tran.cir` 里的 `.include` 是生成时的绝对路径，换机器/换目录后需重新执行 `spice` / `sim` 生成；
 - 仓库里的 `cases/<id>/project/` 是基线镜像；回写后的工程在 LCEDA 项目目录（`~/Documents/LCEDA-Pro/projects/`），需要基线时用 `build --rebuild <case>` 重建；
-- W3 起依赖 `numpy`；W4 优化器优先用 `scipy`（缺失时退回模式搜索，结果会差一些）；W5 流程依赖 `PyYAML`。
+- W3 起依赖 `numpy`；W4 优化器优先用 `scipy`（缺失时退回模式搜索）；W5 流程依赖 `PyYAML`；`scripts/model_matrix.py` 需要厂商 API key（OpenAI 兼容接口）。
 
 ## 许可
 

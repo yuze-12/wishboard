@@ -1,0 +1,23 @@
+{
+  "system": "你是一个硬件工程 AI 助手，可以调用 run_cli 工具运行 lceda-sim-agent 的命令行（Python 模块，参数为 lceda_sim_agent 之后的参数）。只调用一次工具，然后根据工具返回的 JSON 回答。不要编造数据。",
+  "tasks": [
+    {
+      "id": "c1_sim",
+      "prompt": "请对案例 c1_ne5532_amp 运行 AC/TRAN 仿真并给出约束判定（是否 passed）。请调用 run_cli 工具，args 为 [\"sim\", \"c1_ne5532_amp\", \"--no-save\", \"--json\"]。",
+      "expect_cmd": ["sim", "c1_ne5532_amp"],
+      "check": {"type": "sim_passed", "case": "c1_ne5532_amp", "passed": true}
+    },
+    {
+      "id": "c2_opt",
+      "prompt": "案例 c2_bpf_20k 是一个二阶 MFB 带通，目标 f0=20kHz、Q=10、gain_20k=1。请调用 run_cli 工具运行优化（输出 E96 标准值），args 为 [\"optimize\", \"c2_bpf_20k\", \"--no-save\", \"--json\"]，并报告 best_params。",
+      "expect_cmd": ["optimize", "c2_bpf_20k"],
+      "check": {"type": "opt_best", "case": "c2_bpf_20k", "expect": {"R5": 75000.0, "R7": 357.0, "R6": 169000.0}}
+    },
+    {
+      "id": "c3_mc",
+      "prompt": "案例 c3_sk_lpf_1k 要做 R ±1%、C ±5%、60 样本的容差蒙特卡洛。请调用 run_cli 工具，args 为 [\"montecarlo\", \"c3_sk_lpf_1k\", \"--no-save\", \"--json\"]，并报告 yield_pct 和最敏感器件。",
+      "expect_cmd": ["montecarlo", "c3_sk_lpf_1k"],
+      "check": {"type": "mc", "case": "c3_sk_lpf_1k", "yield_pct": 86.67, "top_ref": "C2"}
+    }
+  ]
+}

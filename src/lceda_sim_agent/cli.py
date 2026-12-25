@@ -327,6 +327,7 @@ def main(argv=None):
     sp.add_argument("--analyses", default=None, help="comma separated, default from spec.json")
     sp.add_argument("--timeout", type=float, default=180)
     sp.add_argument("--no-save", action="store_true", help="do not overwrite cases/<id>/metrics.json")
+    sp.add_argument("--json", action="store_true", help="JSON output (always JSON; accepted for symmetry)")
     sp.set_defaults(fn=cmd_sim)
 
     sp = sub.add_parser("optimize", help="pattern-search optimisation with E96 snapping (cases/<id>/opt_spec.json)")
