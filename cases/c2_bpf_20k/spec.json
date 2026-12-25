@@ -1,0 +1,19 @@
+{
+  "case": "c2_bpf_20k",
+  "analyses": ["ac"],
+  "measures": {
+    "f0": {"analysis": "ac", "vector": "out", "fn": "peak_freq", "band": [2000, 200000]},
+    "peak_gain": {"analysis": "ac", "vector": "out", "fn": "peak_gain", "band": [2000, 200000]},
+    "bw3db": {"analysis": "ac", "vector": "out", "fn": "bw3db", "band": [2000, 200000]},
+    "q": {"analysis": "ac", "vector": "out", "fn": "q", "band": [2000, 200000]},
+    "gain_20k": {"analysis": "ac", "vector": "out", "fn": "gain_at", "freq": 20000},
+    "gain_2k": {"analysis": "ac", "vector": "out", "fn": "gain_at", "freq": 2000},
+    "gain_200k": {"analysis": "ac", "vector": "out", "fn": "gain_at", "freq": 200000}
+  },
+  "constraints": [
+    "f0 >= 19800 and f0 <= 20200",
+    "q >= 9.5 and q <= 10.5",
+    "gain_20k >= 0.98 and gain_20k <= 1.02"
+  ],
+  "note": "Baseline (R5=80k, R6=160k, R7=390, C=1nF): f0~20.1k, Q~10, gain@20k ~0.88 -> gain constraint is expected to fail until W4 optimization."
+}

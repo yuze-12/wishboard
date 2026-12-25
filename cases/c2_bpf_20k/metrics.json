@@ -1,0 +1,37 @@
+{
+  "case": "c2_bpf_20k",
+  "run_dir": "C:\\Users\\yuze\\WorkBuddy AI\\2026-12-19-22-33-02\\lceda-sim-agent\\runs\\sim\\c2_bpf_20k_20261225_185420",
+  "analyses": {
+    "ac": {
+      "ok": true,
+      "returncode": 0,
+      "seconds": 0.18,
+      "error": null
+    }
+  },
+  "metrics": {
+    "f0": 19952.6231,
+    "peak_gain": 0.8907816875902266,
+    "bw3db": 1838.3541000000005,
+    "q": 10.853525498705606,
+    "gain_20k": 0.8740092243403151,
+    "gain_2k": 0.009854535236939604,
+    "gain_200k": 0.009644588943355232
+  },
+  "errors": {},
+  "constraints": [
+    {
+      "expr": "f0 >= 19800 and f0 <= 20200",
+      "passed": true
+    },
+    {
+      "expr": "q >= 9.5 and q <= 10.5",
+      "passed": false
+    },
+    {
+      "expr": "gain_20k >= 0.98 and gain_20k <= 1.02",
+      "passed": false
+    }
+  ],
+  "passed": false
+}

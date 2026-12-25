@@ -5,7 +5,7 @@
 
 **参赛话题：`#嘉立创EDA AI生态热身赛`** ｜ 赛道：**AI Agent 赛道** ｜ 周期：2026-12-25 ~ 2027-02-12
 
-> 当前状态：**W2 完成（2026-12-25）** —— W1 立项/仓库/`lceda-pro` 桥接/3 个 `.eprj3` 案例工程；W2 网表解析 → 电路 IR → 模型映射 → ngspice 网表生成（已用 ngspice 冒烟跑通 AC）。
+> 当前状态：**W3 完成（2026-12-25）** —— W1 立项/仓库/`lceda-pro` 桥接/3 个 `.eprj3` 案例工程；W2 网表解析 → 电路 IR → 模型映射 → ngspice 网表；W3 ngspice 批处理运行 + 指标函数 + 约束门禁（C1 五项约束全过）。
 > 进度与周报见 [`docs/PROGRESS.md`](docs/PROGRESS.md)，目标验收表见 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)，完整任务书见 [`docs/TASK.md`](docs/TASK.md)。
 
 ## 它解决什么问题
@@ -42,6 +42,8 @@
 - `circuit_ir.json`：网表解析后的电路 IR（器件、位号、参数值、引脚→网络）；
 - `mapping.json`：器件 → SPICE 模型映射结果（含未映射告警与说明）；
 - `sim_ac.cir` / `sim_tran.cir`：生成的 ngspice 网表（AC 扫频 / TRAN 瞬态）；
+- `spec.json`：验证目标（测量项 + 约束表达式）；
+- `metrics.json`：最近一次 `sim` 的结果（指标、约束判定、运行信息）；
 - `project/`：工程镜像（`.eprj3` 及 `sch/`、`pcb/`、`panel/`），可直接用嘉立创EDA 专业版打开。
 
 ## 快速开始
@@ -49,8 +51,9 @@
 **环境要求**（Windows 10/11）：
 
 - 嘉立创EDA 专业版桌面客户端（内置 `lceda-pro` CLI，本机实测 **JLCEDA Pro 4.1.140**）；
-- Python 3.10+（仅用标准库，无第三方依赖）；
-- ngspice（W3 仿真阶段需要，后续补充安装说明）。
+- Python 3.10+（W1–W2 仅标准库；W3 起需要 `numpy`：`pip install numpy`）；
+- ngspice（W3 仿真需要）：把路径写入环境变量 `NGSPICE`，或在本目录建 `config.local.json`：
+  `{"ngspice": "C:/path/to/ngspice.exe"}`（该文件已 git 忽略）。
 
 ```bash
 cd lceda-sim-agent
@@ -75,9 +78,15 @@ python -m lceda_sim_agent ir c1_ne5532_amp          # cases/<id>/circuit_ir.json
 python -m lceda_sim_agent map c1_ne5532_amp         # cases/<id>/mapping.json
 python -m lceda_sim_agent spice c1_ne5532_amp --all # sim_ac.cir + sim_tran.cir
 
-# 6) 测试（W1 + W2）
+# 6) W3：跑 ngspice + 指标 + 约束门禁（写 cases/<id>/metrics.json 与 runs/sim/<id>_<ts>/）
+python -m lceda_sim_agent sim c1_ne5532_amp
+python -m lceda_sim_agent sim c2_bpf_20k
+python -m lceda_sim_agent sim c3_sk_lpf_1k
+
+# 7) 测试（W1 + W2 + W3）
 python tests/test_w1.py
 python tests/test_w2.py
+python tests/test_w3.py
 ```
 
 说明：
@@ -104,8 +113,10 @@ lceda-sim-agent/
 │   ├── lceda.py              # lceda-pro CLI 桥接（open/invoke/close/ERC/网表/BOM）
 │   ├── netlist.py            # Protel 2.0 网表解析 → 电路 IR；阻容值解析
 │   ├── models.py             # 器件 → SPICE 模型映射（LCSC/MPN/封装），未映射显式告警
-│   ├── spice.py              # 电路 IR → ngspice 网表（AC/TRAN，多单元运放处理）
-│   ├── cli.py                # 命令行：doctor / search / build / inspect / ir / map / spice
+│   ├── spice.py              # 电路 IR → ngspice 网表（AC/TRAN，多单元运放处理，wrdata 控制块）
+│   ├── runner.py             # ngspice 批处理运行（隐藏窗口）、wrdata CSV 解析
+│   ├── measure.py            # 指标函数（增益/dB/带宽/f0/Q/失调/峰峰值/削顶…）
+│   ├── cli.py                # 命令行：doctor / search / build / inspect / ir / map / spice / sim
 │   └── js/                   # 注入编辑器执行的 JS 片段
 │       ├── create_project.js     # 新建 .eprj3 工程并打开原理图页
 │       ├── activate_schematic.js # 打开已有工程时激活原理图页
@@ -118,9 +129,10 @@ lceda-sim-agent/
 │       ├── export_bom.js         # 导出 BOM CSV
 │       ├── probe_search.js       # 器件库搜索（含冷启动重试）
 │       └── delete_project.js     # 删除工程（备用）
-├── cases/                    # 三个案例：case.json + 网表/BOM/IR/映射/SPICE + 工程镜像
+├── cases/                    # 三个案例：case.json + 网表/BOM/IR/映射/SPICE + spec/metrics + 工程镜像
 ├── tests/test_w1.py          # W1 冒烟测试（案例产物、网络引脚、ERC、单元映射、CLI）
 ├── tests/test_w2.py          # W2 测试（网表解析、模型映射、ngspice 网表生成、未映射告警）
+├── tests/test_w3.py          # W3 测试（指标函数合成用例、三案例真实仿真、约束判定）
 └── runs/                     # 运行产物（git 忽略）
 ```
 
@@ -150,12 +162,27 @@ lceda-sim-agent/
 
 > 说明：C3 为单位增益等元件 Sallen-Key，Q=0.5，`-3 dB` 在 0.6436·f0 ≈ 648 Hz（不是 f0 本身），已在 `case.json` 的 targets 中写明。
 
-## 已知限制（W2 阶段）
+## W3 验证结果（2026-12-25，真实运行）
 
-- 仿真只做到"生成 ngspice 网表 + 冒烟验证"，指标计算、门禁、优化、容差、回写复验在 W3–W5 实现；
+`sim <case>` = ngspice 批处理（`-b -o ngspice.log`，隐藏窗口）+ `wrdata` CSV + 指标函数 + 约束门禁。
+
+| 案例 | 指标（实测） | 约束判定 |
+|---|---|---|
+| **C1** `c1_ne5532_amp` | `gain_1k` = 3.981（12.00 dB）、`bw3db` = 2.69 MHz、`vout_pp` = 7.963 V、`vout_offset` = −3.49 mV、`vout_clip` = 0 | **5/5 通过**（增益 3.8–4.2、带宽 ≥200 kHz、输出 7.6–8.4 V、失调 ≤50 mV、无削顶） |
+| **C2** `c2_bpf_20k`（基线） | `f0` = 19952.6 Hz、`q` = 10.85、`peak_gain` = 0.891、`gain_20k` = 0.874、`gain_2k` = 0.00985、`gain_200k` = 0.00964 | **1/3 通过**：`f0` 通过；`q`（10.85 > 10.5）与 `gain_20k`（0.874 < 0.98）未过 → W4 优化目标 |
+| **C3** `c3_sk_lpf_1k` | `fc_3db` = 648.4 Hz、`gain_100` = 0.990、`gain_1k` = 0.504、`gain_10k` = 0.0100 | **2/2 通过**（fc 615–680 Hz、通带 0.95–1.05） |
+
+- 每次运行在 `runs/sim/<case>_<ts>/` 留证：`netlist.cir`、`ngspice.log`、`ac.csv`、`tran.csv`、`metrics.json`；基线结果同步到 `cases/<id>/metrics.json`。
+- 指标函数单元测试：用合成低通/正弦验证 `gain_at`、`db_at`、`fc_3db`、`pp`、`mean`、`clip_frac` 的数值正确性。
+- 测试：`tests/test_w3.py` 7 项全过；`test_w1.py` 7 项、`test_w2.py` 12 项全过。
+
+## 已知限制（W3 阶段）
+
+- 优化、容差蒙特卡洛、回写复验、门禁回滚在 W4–W5 实现；
 - 案例里的 NE5532 用行为级模型（GBW 10 MHz、SR 9 V/µs、Vos 0.5 mV、Rin 30 kΩ、Rout 30 Ω、摆幅裕量 1.5 V），不等同于厂商 SPICE 模型；
 - 器件来自立创商城库，具体料号见各案例 `bom.csv`（含 1% 电阻、C0G 电容）；
-- `sim_ac.cir` / `sim_tran.cir` 里的 `.include` 是生成时的绝对路径，换机器/换目录后需重新执行 `spice` 命令生成。
+- `sim_ac.cir` / `sim_tran.cir` 里的 `.include` 是生成时的绝对路径，换机器/换目录后需重新执行 `spice` / `sim` 生成；
+- W3 起依赖 `numpy`（指标计算与 CSV 解析）。
 
 ## 许可
 

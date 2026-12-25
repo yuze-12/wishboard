@@ -187,6 +187,69 @@ def cmd_spice(args):
     print(json.dumps({"case": args.case, "outputs": outs}, ensure_ascii=False, indent=2))
 
 
+def _spec(case_id):
+    p = os.path.join(CASES_DIR, case_id, "spec.json")
+    if not os.path.exists(p):
+        raise SystemExit(f"spec not found: {p}")
+    with open(p, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def cmd_sim(args):
+    from .measure import compute_metrics
+    from .models import map_ir
+    from .netlist import load_ir
+    from .runner import lib_paths, parse_wrdata, run_deck
+    from .spice import generate_deck
+
+    _load_case(args.case)
+    spec = _spec(args.case)
+    ir = load_ir(os.path.join(CASES_DIR, args.case), args.case)
+    m = map_ir(ir)
+    measures = spec.get("measures", {})
+    analyses = [a.strip() for a in (args.analyses or ",".join(spec.get("analyses", ["ac"]))).split(",") if a.strip()]
+    ts = time.strftime("%Y%m%d_%H%M%S")
+    run_dir = os.path.join(RUNS_DIR, "sim", f"{args.case}_{ts}")
+    os.makedirs(run_dir, exist_ok=True)
+    run_info, data = {}, {}
+    for a in analyses:
+        vecs = sorted({f"v({str(v.get('vector') or 'out').lower()})" for v in measures.values() if v.get("analysis") == a})
+        if not vecs:
+            vecs = ["v(out)"]
+        deck = generate_deck(ir, m, a, f"{a}.csv", vecs, lib_paths=lib_paths(), title=args.case)
+        res = run_deck(deck, run_dir, timeout=args.timeout)
+        run_info[a] = {k: v for k, v in res.items() if k != "log_tail"}
+        if not res.get("ok"):
+            run_info[a]["log_tail"] = res.get("log_tail")
+            _dump(os.path.join(run_dir, "metrics.json"),
+                  json.dumps({"case": args.case, "ok": False, "analyses": run_info}, ensure_ascii=False, indent=2))
+            print(json.dumps({"case": args.case, "ok": False, "run_dir": run_dir, "analyses": run_info},
+                             ensure_ascii=False, indent=2))
+            raise SystemExit(1)
+        data[a] = parse_wrdata(os.path.join(run_dir, f"{a}.csv"))
+    metrics = compute_metrics(measures, data)
+    errors = metrics.pop("_errors", {})
+    env = {"__builtins__": {}, "abs": abs, "min": min, "max": max, "round": round}
+    env.update({k: v for k, v in metrics.items() if isinstance(v, (int, float))})
+    cons = []
+    for expr in spec.get("constraints", []):
+        try:
+            ok = bool(eval(expr, env))  # noqa: S307 - local spec file, no builtins
+        except Exception as e:  # noqa: BLE001
+            ok = False
+            expr = f"{expr}  # eval error: {e}"
+        cons.append({"expr": expr, "passed": ok})
+    passed = bool(cons and all(c["passed"] for c in cons) and not errors)
+    result = {"case": args.case, "run_dir": run_dir, "analyses": run_info, "metrics": metrics,
+              "errors": errors, "constraints": cons, "passed": passed}
+    _dump(os.path.join(run_dir, "metrics.json"), json.dumps(result, ensure_ascii=False, indent=2))
+    if not args.no_save:
+        _dump(os.path.join(CASES_DIR, args.case, "metrics.json"),
+              json.dumps(result, ensure_ascii=False, indent=2))
+    print(json.dumps({"case": args.case, "run_dir": run_dir, "analyses": run_info, "metrics": metrics,
+                      "constraints": cons, "passed": passed}, ensure_ascii=False, indent=2))
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="lceda-sim-agent", description=__doc__)
     p.add_argument("--version", action="version", version=__version__)
@@ -221,6 +284,13 @@ def main(argv=None):
     sp.add_argument("--analysis", choices=["ac", "tran"], default="ac")
     sp.add_argument("--all", action="store_true", help="generate both ac and tran")
     sp.set_defaults(fn=cmd_spice)
+
+    sp = sub.add_parser("sim", help="run ngspice + compute metrics + evaluate constraints (spec.json)")
+    sp.add_argument("case")
+    sp.add_argument("--analyses", default=None, help="comma separated, default from spec.json")
+    sp.add_argument("--timeout", type=float, default=180)
+    sp.add_argument("--no-save", action="store_true", help="do not overwrite cases/<id>/metrics.json")
+    sp.set_defaults(fn=cmd_sim)
 
     args = p.parse_args(argv)
     try:

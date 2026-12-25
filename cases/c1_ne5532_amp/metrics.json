@@ -1,0 +1,54 @@
+{
+  "case": "c1_ne5532_amp",
+  "run_dir": "C:\\Users\\yuze\\WorkBuddy AI\\2026-12-19-22-33-02\\lceda-sim-agent\\runs\\sim\\c1_ne5532_amp_20261225_185416",
+  "analyses": {
+    "ac": {
+      "ok": true,
+      "returncode": 0,
+      "seconds": 0.18,
+      "error": null
+    },
+    "tran": {
+      "ok": true,
+      "returncode": 0,
+      "seconds": 0.2,
+      "error": null
+    }
+  },
+  "metrics": {
+    "gain_1k": 3.981269096112801,
+    "gain_db_1k": 12.00043065546117,
+    "gain_20k": 3.9811821122922324,
+    "bw3db": 2691434.8,
+    "fc_3db": 2749896.327287515,
+    "vout_pp": 7.96253613,
+    "vout_offset": -0.003485724434787575,
+    "vout_max": 3.97778445,
+    "vout_min": -3.98475168,
+    "vout_clip": 0.0
+  },
+  "errors": {},
+  "constraints": [
+    {
+      "expr": "gain_1k >= 3.8 and gain_1k <= 4.2",
+      "passed": true
+    },
+    {
+      "expr": "bw3db >= 200e3",
+      "passed": true
+    },
+    {
+      "expr": "vout_pp >= 7.6 and vout_pp <= 8.4",
+      "passed": true
+    },
+    {
+      "expr": "abs(vout_offset) <= 0.05",
+      "passed": true
+    },
+    {
+      "expr": "vout_clip <= 0.001",
+      "passed": true
+    }
+  ],
+  "passed": true
+}

@@ -1,0 +1,16 @@
+{
+  "case": "c3_sk_lpf_1k",
+  "analyses": ["ac"],
+  "measures": {
+    "gain_100": {"analysis": "ac", "vector": "out", "fn": "gain_at", "freq": 100},
+    "gain_1k": {"analysis": "ac", "vector": "out", "fn": "gain_at", "freq": 1000},
+    "gain_10k": {"analysis": "ac", "vector": "out", "fn": "gain_at", "freq": 10000},
+    "peak_gain": {"analysis": "ac", "vector": "out", "fn": "peak_gain", "band": [10, 100000]},
+    "fc_3db": {"analysis": "ac", "vector": "out", "fn": "fc_3db", "band": [10, 100000]}
+  },
+  "constraints": [
+    "fc_3db >= 615 and fc_3db <= 680",
+    "gain_100 >= 0.95 and gain_100 <= 1.05"
+  ],
+  "note": "Equal-component unity-gain Sallen-Key: Q=0.5 -> -3 dB corner = 0.6436*f0 ~ 648 Hz (f0 = 1/(2*pi*R*C) = 1007 Hz)."
+}

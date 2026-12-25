@@ -1,0 +1,31 @@
+{
+  "case": "c3_sk_lpf_1k",
+  "run_dir": "C:\\Users\\yuze\\WorkBuddy AI\\2026-12-19-22-33-02\\lceda-sim-agent\\runs\\sim\\c3_sk_lpf_1k_20261225_185421",
+  "analyses": {
+    "ac": {
+      "ok": true,
+      "returncode": 0,
+      "seconds": 0.18,
+      "error": null
+    }
+  },
+  "metrics": {
+    "gain_100": 0.9902381827993714,
+    "gain_1k": 0.5036141401665357,
+    "gain_10k": 0.010042986676028614,
+    "peak_gain": 0.9998993972403317,
+    "fc_3db": 648.3589129334505
+  },
+  "errors": {},
+  "constraints": [
+    {
+      "expr": "fc_3db >= 615 and fc_3db <= 680",
+      "passed": true
+    },
+    {
+      "expr": "gain_100 >= 0.95 and gain_100 <= 1.05",
+      "passed": true
+    }
+  ],
+  "passed": true
+}

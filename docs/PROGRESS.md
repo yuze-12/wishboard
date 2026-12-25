@@ -92,3 +92,44 @@
 - 指标函数库：`gain_at`、`db_at`、`fc_3db`、`bw3db`、`f0`、`Q`、`mean/offset`、`pp`、`clip_frac`；
 - 验证 spec（指标 + 约束门禁表达式）与 `sim` 命令：C1 AC/TRAN、C2/C3 基线指标；
 - 验收目标：A3 通过（指标与手算/期望偏差 ≤5%）。
+
+---
+
+## W3 · 2026-12-25（提前完成）
+
+### 目标（任务书 W3）
+
+ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通。
+
+### 完成情况
+
+- [x] `src/lceda_sim_agent/runner.py`：ngspice 定位（`NGSPICE` 环境变量 → `config.local.json` → PATH）；`run_deck()` 写 `netlist.cir`、`-b -o ngspice.log` 批处理（隐藏窗口、`stdin=DEVNULL`、超时）、日志错误检测；`parse_wrdata()` 解析 `wrdata` CSV（复向量两列合并）。
+- [x] `spice.py` 重构：抽出公共 `_body()`；新增 `generate_deck()`（`.control` 块：`set wr_singlescale` / `set wr_vecnames` / 分析命令 / `wrdata ac.csv v(out)`）。
+- [x] `src/lceda_sim_agent/measure.py`：AC 指标 `gain_at / db_at / phase_at / peak_gain / peak_db / peak_freq(f0) / bw3db / q / fc_3db`；TRAN 指标 `mean / rms / pp / amplitude / min / max / clip_frac / value_at`；`compute_metrics()`。
+- [x] 三个案例的 `spec.json`（测量项 + 约束表达式）与 `sim` 命令：运行、算指标、按约束求值（`eval` 无 builtins）、写 `runs/sim/<case>_<ts>/` 与 `cases/<id>/metrics.json`。
+- [x] `tests/test_w3.py`（7 项）：合成低通/正弦验证指标函数；三案例真实 ngspice 仿真；基线 `metrics.json` 的约束标记（C1 通过、C2 未过、C3 通过）。
+
+### 验证结果（真实运行，2026-12-25）
+
+| 案例 | 指标（实测） | 约束判定 |
+|---|---|---|
+| C1 | `gain_1k`=3.981（12.00 dB）、`bw3db`=2.69 MHz、`vout_pp`=7.963 V、`vout_offset`=−3.49 mV、`vout_clip`=0 | **5/5 通过** |
+| C2（基线） | `f0`=19952.6 Hz、`q`=10.85、`peak_gain`=0.891、`gain_20k`=0.874、`gain_2k`=0.00985、`gain_200k`=0.00964 | **1/3 通过**：`f0` 过；`q`（10.85>10.5）、`gain_20k`（0.874<0.98）未过 → W4 优化目标 |
+| C3 | `fc_3db`=648.4 Hz、`gain_100`=0.990、`gain_1k`=0.504、`gain_10k`=0.0100 | **2/2 通过** |
+
+- ngspice 单次 AC/TRAN 约 0.2 s；运行目录 `runs/sim/<case>_<ts>/` 留 `netlist.cir`、`ngspice.log`、`ac.csv`、`tran.csv`、`metrics.json`。
+- 测试：`test_w3.py` 7 项 OK；`test_w1.py` 7 项、`test_w2.py` 12 项 OK。
+
+### 踩过的坑与解法
+
+1. **wrdata 向量键是 `v(out)`**：spec 里写 `vector: "out"` → `eval_metric` 兼容两种键（`out` 或 `v(out)`）。
+2. **`_ac_interp` 用 `math.log10(f)` 对数组报错**（“only length-1 arrays…”）：改为 `np.log10(f)` 为轴、对标量频率插值。
+3. **`config.local.json`** 存放本机 ngspice 路径并加入 `.gitignore`（README 说明可用 `NGSPICE` 环境变量替代）。
+4. C2 基线 Q=10.85 略高于目标 10.5：是有限 GBW 带来的 Q 增强（理想 10.13），W4 优化时一并考虑。
+
+### 下周（W4）计划
+
+- 优化器：有界模式搜索 + 步长收缩 + E96 吸附；目标函数（`f0`/`Q`/增益误差加权）+ 约束惩罚；输出 `opt.json`（best/effective params、轨迹、evaluations）；
+- 容差蒙特卡洛：参数容差（R ±1%、C ±5%）、N≥60 样本、达标率/p5/p95/最敏感器件；
+- C2 优化（目标 `f0` 20 kHz ±1%、`Q` 10 ±5%、`gain_20k` 1.0 ±2%）与 C3 容差分析；
+- 验收目标：A4、A5 通过。

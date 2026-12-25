@@ -1,0 +1,23 @@
+{
+  "case": "c1_ne5532_amp",
+  "analyses": ["ac", "tran"],
+  "measures": {
+    "gain_1k": {"analysis": "ac", "vector": "out", "fn": "gain_at", "freq": 1000},
+    "gain_db_1k": {"analysis": "ac", "vector": "out", "fn": "db_at", "freq": 1000},
+    "gain_20k": {"analysis": "ac", "vector": "out", "fn": "gain_at", "freq": 20000},
+    "bw3db": {"analysis": "ac", "vector": "out", "fn": "bw3db", "band": [100, 1e7]},
+    "fc_3db": {"analysis": "ac", "vector": "out", "fn": "fc_3db", "band": [100, 1e7]},
+    "vout_pp": {"analysis": "tran", "vector": "out", "fn": "pp", "window": [0.001, 0.003]},
+    "vout_offset": {"analysis": "tran", "vector": "out", "fn": "mean", "window": [0.001, 0.003]},
+    "vout_max": {"analysis": "tran", "vector": "out", "fn": "max", "window": [0.001, 0.003]},
+    "vout_min": {"analysis": "tran", "vector": "out", "fn": "min", "window": [0.001, 0.003]},
+    "vout_clip": {"analysis": "tran", "vector": "out", "fn": "clip_frac", "window": [0.001, 0.003], "level": 10.5}
+  },
+  "constraints": [
+    "gain_1k >= 3.8 and gain_1k <= 4.2",
+    "bw3db >= 200e3",
+    "vout_pp >= 7.6 and vout_pp <= 8.4",
+    "abs(vout_offset) <= 0.05",
+    "vout_clip <= 0.001"
+  ]
+}
