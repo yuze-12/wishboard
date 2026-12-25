@@ -221,7 +221,7 @@ ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通
 
 - 回写后网表 `cases/c2_bpf_20k/netlist_verified.net`：R5=75kΩ、R7=357Ω、R6=169kΩ；复验指标 f0=20091.7 Hz、Q=9.985、gain_20k=0.9976、peak_gain=1.0009、bw3db=2012 Hz（与优化预测逐项一致）。
 - **`flow run c2_corrupt_rollback`**：R5→750kΩ → `gain_20k`=0.100 门禁 `passed` 失败 → 自动回滚 → `checksum_match: true`，工程恢复 75kΩ/357Ω/169kΩ，状态 `blocked`。
-- **`flow run c2_verify_only`**：停在 `verify`（`waiting_approval`）→ `flow resume` → `verify` ok（8.8 s）、`report` ok、状态 `ok`。
+- **`flow run c2_verify_only`**：停在 `verify`（`waiting_approval`）→ `flow resume` → `verify` ok（8.8 s）、状态 `ok`。
 - 测试：`test_w5.py` 9 项 OK；`test_w1`–`test_w4` 全过。
 
 ### 踩过的坑与解法

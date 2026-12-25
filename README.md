@@ -258,7 +258,7 @@ lceda-sim-agent/
 | verify | 门禁 `passed` 失败：`gain_20k` = 0.100（< 0.98） |
 | rollback | **自动回滚到快照，`checksum_match: true`**；工程文件恢复为 75kΩ/357Ω/169kΩ，流程状态 `blocked` |
 
-**流程 `c2_verify_only`**：验证审批与续跑 —— 首次运行停在 `verify`（`waiting_approval`），`flow resume` 后 `verify` ok、`report` ok、状态 `ok`。
+**流程 `c2_verify_only`**：验证审批与续跑 —— 首次运行停在 `verify`（`waiting_approval`），`flow resume` 后 `verify` ok、状态 `ok`。
 
 - 产物：`cases/c2_bpf_20k/verify.json`、`netlist_verified.net`、`reports/*.md`；运行记录 `runs/flows/<run_id>/`（`state.json`、`events.jsonl`、`steps/*.json`、`report.md`）；快照 `runs/snapshots/`。
 - 测试：`tests/test_w5.py` 9 项全过（含实时审批流程）；`test_w1`–`test_w4` 全过。

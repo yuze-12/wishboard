@@ -89,4 +89,4 @@ ngspice AC 冒烟（`|V(OUT)|`，由 `sim_ac.cir` 实际运行得到）：
 
 **流程 `c2_corrupt_rollback`**：R5→750kΩ → `gain_20k`=0.100 门禁失败 → 自动回滚，`checksum_match: true`，工程恢复 75kΩ/357Ω/169kΩ，状态 `blocked`。
 
-**流程 `c2_verify_only`**：审批暂停于 `verify` → `flow resume` → `verify` ok、`report` ok、状态 `ok`。
+**流程 `c2_verify_only`**：审批暂停于 `verify` → `flow resume` → `verify` ok、状态 `ok`。
