@@ -1,0 +1,589 @@
+PROTEL NETLIST 2.0
+[
+DESIGNATOR
+U1
+FOOTPRINT
+SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL
+PARTTYPE
+NE5532DR
+DESCRIPTION
+放大器数:2;轨到轨:-;增益带宽积(GBW):10MHz;输入失调电压(Vos):500uV;压摆率(SR):9V/us;输入偏置电流(Ib):1uA;
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Designator
+U1
+Device
+NE5532DR
+PCB Layer
+Default
+Symbol
+NE5532DR
+Unique ID
+gge1
+Relevance
+[]
+Name
+NE5532DR
+Multi-Part Group
+
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Manufacturer
+TI(德州仪器)
+Manufacturer Part
+NE5532DR
+Supplier
+LCSC
+Supplier Part
+C7426
+LCSC Part Name
+低噪声双运算放大器
+Supplier Footprint
+SOIC-8
+JLCPCB Part Class
+Basic Part
+Datasheet
+https://www.ti.com/cn/lit/ds/symlink/ne5532.pdf
+Number of Channels
+2
+Rail to Rail
+-
+Gain Bandwidth Product
+10MHz
+Vos - Input Offset Voltage
+500uV
+Input Offset Voltage Drift(Vos TC)
+5uV/℃
+Slew Rate
+9V/us
+Ib - Input Bias Current
+1uA
+Input Offset Current(Ios)
+10nA
+Input Voltage Noise Density
+5nV/√Hz@1kHz
+Common Mode Rejection Ratio(CMRR)
+100dB
+Quiescent Current
+16mA
+Output Current
+38mA
+Operating Temperature
+0℃~+70℃
+Single supply
+-
+Dual Supply
+-15V~15V
+Features
+内置补偿
+Description
+放大器数:2;轨到轨:-;增益带宽积(GBW):10MHz;输入失调电压(Vos):500uV;压摆率(SR):9V/us;输入偏置电流(Ib):1uA;
+3D Model Title
+SOIC-8_L4.9-W3.9-H1.7-LS6.0-P1.27
+
+*
+]
+[
+DESIGNATOR
+R5
+FOOTPRINT
+R0603
+PARTTYPE
+CR0603F80KP05
+DESCRIPTION
+电阻类型:厚膜电阻;阻值:80kΩ;精度:±1%;
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+CR0603F80KP05
+PCB Layer
+Default
+Symbol
+CR0603F80KP05
+Designator
+R5
+Unique ID
+gge2
+Name
+75kΩ
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Manufacturer
+EVER OHMS(天二科技)
+Manufacturer Part
+CR0603F80KP05
+Supplier
+LCSC
+Supplier Part
+C5309890
+LCSC Part Name
+厚膜电阻 80kΩ ±1%
+Supplier Footprint
+0603
+JLCPCB Part Class
+Extended Part
+Datasheet
+
+Type
+厚膜电阻
+Value
+75kΩ
+Tolerance
+±1%
+Operating Temperature
+-55℃~+155℃
+Description
+电阻类型:厚膜电阻;阻值:80kΩ;精度:±1%;
+3D Model Title
+R0603
+
+*
+]
+[
+DESIGNATOR
+R7
+FOOTPRINT
+R0603
+PARTTYPE
+HPCR0603F390RK9
+DESCRIPTION
+电阻类型:厚膜电阻;阻值:390Ω;精度:±1%;功率:125mW;工作电压:50V;温度系数:±100ppm/℃;
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+HPCR0603F390RK9
+PCB Layer
+Default
+Symbol
+HPCR0603F390RK9
+Designator
+R7
+Unique ID
+gge3
+Name
+357Ω
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Manufacturer
+RESI(开步睿思)
+Manufacturer Part
+HPCR0603F390RK9
+Supplier
+LCSC
+Supplier Part
+C365155
+LCSC Part Name
+厚膜电阻 390Ω ±1% 125mW
+Supplier Footprint
+0603
+JLCPCB Part Class
+Extended Part
+Datasheet
+https://item.szlcsc.com/datasheet/HPCR0603F390RK9/339371.html
+Type
+厚膜电阻
+Value
+357Ω
+Tolerance
+±1%
+Power(Watts)
+125mW
+Voltage-Supply(Max)
+50V
+Temperature Coefficient
+±100ppm/℃
+Operating Temperature
+-55℃~+125℃
+Description
+电阻类型:厚膜电阻;阻值:390Ω;精度:±1%;功率:125mW;工作电压:50V;温度系数:±100ppm/℃;
+3D Model Title
+R0603
+
+*
+]
+[
+DESIGNATOR
+R6
+FOOTPRINT
+R0603
+PARTTYPE
+AC0603FR-07160KL
+DESCRIPTION
+电阻类型:厚膜电阻;阻值:160kΩ;精度:±1%;功率:100mW;工作电压:75V;温度系数:±100ppm/℃;
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+AC0603FR-07160KL
+PCB Layer
+Default
+Symbol
+AC0603FR-07160KL
+Designator
+R6
+Unique ID
+gge4
+Name
+169kΩ
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Manufacturer
+YAGEO(国巨)
+Manufacturer Part
+AC0603FR-07160KL
+Supplier
+LCSC
+Supplier Part
+C227605
+LCSC Part Name
+厚膜电阻 160kΩ ±1% 100mW
+Supplier Footprint
+0603
+JLCPCB Part Class
+Extended Part
+Datasheet
+https://item.szlcsc.com/datasheet/AC0603FR-07160KL/227829.html
+Type
+厚膜电阻
+Value
+169kΩ
+Tolerance
+±1%
+Power(Watts)
+100mW
+Voltage-Supply(Max)
+75V
+Temperature Coefficient
+±100ppm/℃
+Operating Temperature
+-55℃~+155℃
+Description
+电阻类型:厚膜电阻;阻值:160kΩ;精度:±1%;功率:100mW;工作电压:75V;温度系数:±100ppm/℃;
+3D Model Title
+R0603
+
+*
+]
+[
+DESIGNATOR
+C1
+FOOTPRINT
+C0603
+PARTTYPE
+C1608C0G1H102G080AA
+DESCRIPTION
+容值:1nF;精度:±2%;额定电压:50V;
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+C1608C0G1H102G080AA
+PCB Layer
+Default
+Symbol
+C1608C0G1H102G080AA
+Designator
+C1
+Unique ID
+gge5
+Name
+1nF
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Manufacturer
+TDK
+Manufacturer Part
+C1608C0G1H102G080AA
+Supplier
+LCSC
+Supplier Part
+C6476431
+LCSC Part Name
+1nF ±2% 50V
+Supplier Footprint
+0603
+JLCPCB Part Class
+Extended Part
+Datasheet
+https://item.szlcsc.com/datasheet/C1608C0G1H102G080AA/7429596.html
+Value
+1nF
+Tolerance
+±2%
+Voltage Rating
+50V
+Description
+容值:1nF;精度:±2%;额定电压:50V;
+3D Model Title
+C0603_L1.6-W0.8-H0.8
+
+*
+]
+[
+DESIGNATOR
+C2
+FOOTPRINT
+C0603
+PARTTYPE
+C1608C0G1H102G080AA
+DESCRIPTION
+容值:1nF;精度:±2%;额定电压:50V;
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+C1608C0G1H102G080AA
+PCB Layer
+Default
+Symbol
+C1608C0G1H102G080AA
+Designator
+C2
+Unique ID
+gge6
+Name
+1nF
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Manufacturer
+TDK
+Manufacturer Part
+C1608C0G1H102G080AA
+Supplier
+LCSC
+Supplier Part
+C6476431
+LCSC Part Name
+1nF ±2% 50V
+Supplier Footprint
+0603
+JLCPCB Part Class
+Extended Part
+Datasheet
+https://item.szlcsc.com/datasheet/C1608C0G1H102G080AA/7429596.html
+Value
+1nF
+Tolerance
+±2%
+Voltage Rating
+50V
+Description
+容值:1nF;精度:±2%;额定电压:50V;
+3D Model Title
+C0603_L1.6-W0.8-H0.8
+
+*
+]
+[
+DESIGNATOR
+C3
+FOOTPRINT
+C0603
+PARTTYPE
+CC0603KRX7R9BB104
+DESCRIPTION
+容值:100nF;精度:±10%;额定电压:50V;温度系数:X7R;
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+CC0603KRX7R9BB104
+PCB Layer
+Default
+Name
+100nF
+Designator
+C3
+Symbol
+CC0603KRX7R9BB104
+Unique ID
+gge7
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Manufacturer
+YAGEO(国巨)
+Manufacturer Part
+CC0603KRX7R9BB104
+Supplier
+LCSC
+Supplier Part
+C14663
+LCSC Part Name
+100nF ±10% 50V
+Supplier Footprint
+0603
+JLCPCB Part Class
+Basic Part
+Datasheet
+https://item.szlcsc.com/datasheet/CC0603KRX7R9BB104/15331.html
+Value
+100nF
+Tolerance
+±10%
+Voltage Rating
+50V
+Temperature Coefficient
+X7R
+Description
+容值:100nF;精度:±10%;额定电压:50V;温度系数:X7R;
+3D Model Title
+C0603_L1.6-W0.8-H0.8
+
+*
+]
+[
+DESIGNATOR
+C4
+FOOTPRINT
+C0603
+PARTTYPE
+CC0603KRX7R9BB104
+DESCRIPTION
+容值:100nF;精度:±10%;额定电压:50V;温度系数:X7R;
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+CC0603KRX7R9BB104
+PCB Layer
+Default
+Name
+100nF
+Designator
+C4
+Symbol
+CC0603KRX7R9BB104
+Unique ID
+gge8
+Reuse Block
+
+Group ID
+
+Channel ID
+
+Manufacturer
+YAGEO(国巨)
+Manufacturer Part
+CC0603KRX7R9BB104
+Supplier
+LCSC
+Supplier Part
+C14663
+LCSC Part Name
+100nF ±10% 50V
+Supplier Footprint
+0603
+JLCPCB Part Class
+Basic Part
+Datasheet
+https://item.szlcsc.com/datasheet/CC0603KRX7R9BB104/15331.html
+Value
+100nF
+Tolerance
+±10%
+Voltage Rating
+50V
+Temperature Coefficient
+X7R
+Description
+容值:100nF;精度:±10%;额定电压:50V;温度系数:X7R;
+3D Model Title
+C0603_L1.6-W0.8-H0.8
+
+*
+]
+(
+OUT 
+U1-1 NE5532DR-OUT1 Output  
+R6-2 AC0603FR-07160KL-2 Passive 
+C2-2 C1608C0G1H102G080AA-2 Passive 
+)
+(
+INV 
+U1-2 NE5532DR-IN1- Passive 
+R6-1 AC0603FR-07160KL-1 Passive 
+C1-2 C1608C0G1H102G080AA-2 Passive 
+)
+(
+GND 
+U1-3 NE5532DR-IN1+ Passive 
+R7-2 HPCR0603F390RK9-2 Passive 
+C3-2 CC0603KRX7R9BB104-2 Passive 
+C4-2 CC0603KRX7R9BB104-2 Passive 
+)
+(
+VCC 
+U1-8 NE5532DR-VCC+ Passive 
+C3-1 CC0603KRX7R9BB104-1 Passive 
+)
+(
+VEE 
+U1-4 NE5532DR-VCC-/GND Passive 
+C4-1 CC0603KRX7R9BB104-1 Passive 
+)
+(
+A 
+R5-2 CR0603F80KP05-2 Passive 
+R7-1 HPCR0603F390RK9-1 Passive 
+C1-1 C1608C0G1H102G080AA-1 Passive 
+C2-1 C1608C0G1H102G080AA-1 Passive 
+)
+(
+IN 
+R5-1 CR0603F80KP05-1 Passive 
+)

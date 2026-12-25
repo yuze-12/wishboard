@@ -196,59 +196,75 @@ def _spec(case_id):
 
 
 def cmd_sim(args):
-    from .measure import compute_metrics
-    from .models import map_ir
-    from .netlist import load_ir
-    from .runner import lib_paths, parse_wrdata, run_deck
-    from .spice import generate_deck
+    from .simrun import run_sim_case
 
     _load_case(args.case)
     spec = _spec(args.case)
-    ir = load_ir(os.path.join(CASES_DIR, args.case), args.case)
-    m = map_ir(ir)
-    measures = spec.get("measures", {})
     analyses = [a.strip() for a in (args.analyses or ",".join(spec.get("analyses", ["ac"]))).split(",") if a.strip()]
-    ts = time.strftime("%Y%m%d_%H%M%S")
-    run_dir = os.path.join(RUNS_DIR, "sim", f"{args.case}_{ts}")
-    os.makedirs(run_dir, exist_ok=True)
-    run_info, data = {}, {}
-    for a in analyses:
-        vecs = sorted({f"v({str(v.get('vector') or 'out').lower()})" for v in measures.values() if v.get("analysis") == a})
-        if not vecs:
-            vecs = ["v(out)"]
-        deck = generate_deck(ir, m, a, f"{a}.csv", vecs, lib_paths=lib_paths(), title=args.case,
-                             cmd=(spec.get("ac_cmd") if a == "ac" else None))
-        res = run_deck(deck, run_dir, timeout=args.timeout)
-        run_info[a] = {k: v for k, v in res.items() if k != "log_tail"}
-        if not res.get("ok"):
-            run_info[a]["log_tail"] = res.get("log_tail")
-            _dump(os.path.join(run_dir, "metrics.json"),
-                  json.dumps({"case": args.case, "ok": False, "analyses": run_info}, ensure_ascii=False, indent=2))
-            print(json.dumps({"case": args.case, "ok": False, "run_dir": run_dir, "analyses": run_info},
-                             ensure_ascii=False, indent=2))
-            raise SystemExit(1)
-        data[a] = parse_wrdata(os.path.join(run_dir, f"{a}.csv"))
-    metrics = compute_metrics(measures, data)
-    errors = metrics.pop("_errors", {})
-    env = {"__builtins__": {}, "abs": abs, "min": min, "max": max, "round": round}
-    env.update({k: v for k, v in metrics.items() if isinstance(v, (int, float))})
-    cons = []
-    for expr in spec.get("constraints", []):
-        try:
-            ok = bool(eval(expr, env))  # noqa: S307 - local spec file, no builtins
-        except Exception as e:  # noqa: BLE001
-            ok = False
-            expr = f"{expr}  # eval error: {e}"
-        cons.append({"expr": expr, "passed": ok})
-    passed = bool(cons and all(c["passed"] for c in cons) and not errors)
-    result = {"case": args.case, "run_dir": run_dir, "analyses": run_info, "metrics": metrics,
-              "errors": errors, "constraints": cons, "passed": passed}
-    _dump(os.path.join(run_dir, "metrics.json"), json.dumps(result, ensure_ascii=False, indent=2))
-    if not args.no_save:
-        _dump(os.path.join(CASES_DIR, args.case, "metrics.json"),
-              json.dumps(result, ensure_ascii=False, indent=2))
-    print(json.dumps({"case": args.case, "run_dir": run_dir, "analyses": run_info, "metrics": metrics,
-                      "constraints": cons, "passed": passed}, ensure_ascii=False, indent=2))
+    res = run_sim_case(args.case, CASES_DIR, RUNS_DIR, analyses=analyses, save=not args.no_save)
+    print(json.dumps({k: res.get(k) for k in ("case", "run_dir", "analyses", "metrics", "constraints", "passed")},
+                     ensure_ascii=False, indent=2))
+
+
+def cmd_flow(args):
+    from . import flow as fl
+
+    act = args.action
+    if act == "list":
+        res = {"flows": fl.list_flows()}
+        if args.json:
+            return print(json.dumps(res, ensure_ascii=False, indent=2))
+        for f in res["flows"]:
+            print(f"{f.get('name', ''):24s} {f.get('title', '')}")
+            print("    steps: " + " -> ".join(f.get("steps") or []) + (f"  ({f['error']})" if f.get("error") else ""))
+        return
+    if act == "run":
+        if not args.name:
+            raise SystemExit("flow run needs a flow name")
+        res = fl.run_flow(args.name, auto_approve=args.auto_approve, dry_run=args.dry_run,
+                          log=(lambda *a, **k: None) if args.json else print)
+        if args.json:
+            return print(json.dumps(res, ensure_ascii=False, indent=2))
+        _print_flow(res)
+        return
+    if act == "status":
+        res = fl.flow_status(args.name)
+        if args.json:
+            return print(json.dumps(res, ensure_ascii=False, indent=2))
+        _print_flow(res)
+        return
+    if act == "resume":
+        res = fl.resume_flow(args.name, auto_approve=args.auto_approve,
+                             log=(lambda *a, **k: None) if args.json else print)
+        if args.json:
+            return print(json.dumps(res, ensure_ascii=False, indent=2))
+        _print_flow(res)
+        return
+    raise SystemExit(f"unknown flow action {act!r}")
+
+
+def _print_flow(res):
+    if res.get("dry_run"):
+        print(f"dry-run {res['flow']} ({res['case']})")
+        for s in res["steps"]:
+            print(f"  [{s['id']}] {s['use']} args={s['args']} gate={s.get('gate')} approve={s['approve']}")
+        return
+    print(f"flow {res.get('flow')} run={res.get('run_id')} case={res.get('case')} status={res.get('status')}")
+    for sid, s in (res.get("steps") or {}).items():
+        extra = ""
+        if s.get("gate"):
+            extra += f" gate={s['gate']}"
+        if s.get("error"):
+            extra += f" error={s['error']}"
+        print(f"  [{sid:7s}] {s.get('use', ''):9s} {s.get('status'):16s} {s.get('seconds', '') or ''}s{extra}")
+    if res.get("pending"):
+        print(f"  pending approval: {res['pending']} -> run `flow resume {res.get('run_id')}`")
+    if res.get("gate_failures"):
+        print("  gate failures:", res["gate_failures"])
+    if res.get("rolled_back_to"):
+        print("  rolled back to:", res["rolled_back_to"])
+    if res.get("error"):
+        print("  error:", res["error"])
 
 
 def cmd_optimize(args):
@@ -329,6 +345,14 @@ def main(argv=None):
     sp.add_argument("--json", action="store_true")
     sp.add_argument("--no-save", action="store_true", help="do not overwrite cases/<id>/mc.json")
     sp.set_defaults(fn=cmd_montecarlo)
+
+    sp = sub.add_parser("flow", help="YAML flows: list / run / status / resume (flows/*.yaml)")
+    sp.add_argument("action", choices=["list", "run", "status", "resume"])
+    sp.add_argument("name", nargs="?", help="flow name (run) or run_id (status/resume)")
+    sp.add_argument("--auto-approve", action="store_true")
+    sp.add_argument("--dry-run", action="store_true")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(fn=cmd_flow)
 
     args = p.parse_args(argv)
     try:

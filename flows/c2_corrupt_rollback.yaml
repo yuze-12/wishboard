@@ -1,0 +1,15 @@
+name: c2_corrupt_rollback
+title: "故意改坏 R5（×10）→ 复验门禁拦截 → 自动回滚"
+case: c2_bpf_20k
+on_fail: rollback
+steps:
+  - id: snap
+    use: snapshot
+    args: {tag: corrupt}
+  - id: apply
+    use: apply
+    args: {values: {R5: 750000}}
+  - id: verify
+    use: verify
+    args: {save: false}
+    gate: "passed"

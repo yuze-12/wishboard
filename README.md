@@ -5,7 +5,7 @@
 
 **参赛话题：`#嘉立创EDA AI生态热身赛`** ｜ 赛道：**AI Agent 赛道** ｜ 周期：2026-12-25 ~ 2027-02-12
 
-> 当前状态：**W4 完成（2026-12-25）** —— W1 桥接/3 个 `.eprj3` 案例；W2 网表→IR→模型→ngspice；W3 仿真+指标+约束门禁（C1 5/5）；W4 优化（C2 → R5=75k/R7=357/R6=169k，f0 +0.46%、Q −0.15%、增益 −0.24%）+ 容差蒙特卡洛（C3 基线 86.67% → 根因 C2 → ±2% C0G 复验 100%）。
+> 当前状态：**W5 完成（2026-12-25）** —— W1 桥接/3 个 `.eprj3` 案例；W2 网表→IR→模型→ngspice；W3 仿真+指标+约束门禁；W4 优化（C2 → 75k/357/169k）+ 容差蒙特卡洛（C3）；W5 回写+复验（偏差 0）+ 门禁回滚（校验和一致）+ YAML 流程（审批/续跑）。
 > 进度与周报见 [`docs/PROGRESS.md`](docs/PROGRESS.md)，目标验收表见 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)，完整任务书见 [`docs/TASK.md`](docs/TASK.md)。
 
 ## 它解决什么问题
@@ -46,7 +46,9 @@
 - `metrics.json`：最近一次 `sim` 的结果（指标、约束判定、运行信息）；
 - `opt_spec.json` / `opt.json`：C2 的优化配置与结果（E96 值、连续最优、轨迹、约束判定）；
 - `mc_spec.json` / `mc.json` / `mc.md`：C3 的容差蒙特卡洛配置与结果（达标率、统计、最敏感器件）；`mc_spec_improved.json` / `mc_improved.*` 为根因改进后的复验；
-- `project/`：工程镜像（`.eprj3` 及 `sch/`、`pcb/`、`panel/`），可直接用嘉立创EDA 专业版打开。
+- `verify.json` / `netlist_verified.net`：C2 回写后重新导出网表并复验的结果（与优化预测偏差、约束判定）；
+- `reports/`：流程生成的 Markdown 报告（基线 → 优化预测 → 复验对比表）；
+- `project/`：**基线**工程镜像（`.eprj3` 及 `sch/`、`pcb/`、`panel/`），可直接用嘉立创EDA 专业版打开；回写后的工程在 LCEDA 项目目录，基线可用 `build --rebuild <case>` 重建。
 
 ## 快速开始
 
@@ -90,11 +92,20 @@ python -m lceda_sim_agent optimize c2_bpf_20k        # cases/c2_bpf_20k/opt.json
 python -m lceda_sim_agent montecarlo c3_sk_lpf_1k    # cases/c3_sk_lpf_1k/mc.json + mc.md
 python -m lceda_sim_agent montecarlo c3_sk_lpf_1k --spec cases/c3_sk_lpf_1k/mc_spec_improved.json --no-save
 
-# 8) 测试（W1 + W2 + W3 + W4）
+# 8) W5：YAML 流程（快照 → 仿真 → 优化 → 审批 → 回写 → 复验 → 报告）
+python -m lceda_sim_agent flow list
+python -m lceda_sim_agent flow run c2_optimize_apply --dry-run
+python -m lceda_sim_agent flow run c2_optimize_apply        # 停在 apply（等待审批）
+python -m lceda_sim_agent flow resume <run_id>              # 批准后继续：回写 → 复验 → 报告
+python -m lceda_sim_agent flow run c2_corrupt_rollback      # 故意改坏 → 门禁拦截 → 自动回滚
+python -m lceda_sim_agent flow status <run_id>
+
+# 9) 测试（W1–W5）
 python tests/test_w1.py
 python tests/test_w2.py
 python tests/test_w3.py
 python tests/test_w4.py
+python tests/test_w5.py
 ```
 
 说明：
@@ -127,8 +138,11 @@ lceda-sim-agent/
 │   ├── engine.py             # 评估封装：按位号覆盖参数值 → 临时目录跑 ngspice → 指标
 │   ├── optimize.py           # 优化器：Nelder-Mead/模式搜索 + E96 网格搜索；opt.json
 │   ├── mc.py                 # 容差蒙特卡洛 + 单因素敏感度；mc.json / mc.md
+│   ├── simrun.py             # 跑一个案例的仿真（基线 netlist 或给定 netlist 文本）
+│   ├── apply.py              # 快照/回滚（sha256 校验）、经 API 回写器件 Value、导出网表
+│   ├── flow.py               # YAML 流程引擎：模板/审批/门禁/回滚/事件日志
 │   ├── util.py               # 小工具（JSON 写出、时间戳）
-│   ├── cli.py                # 命令行：doctor/search/build/inspect/ir/map/spice/sim/optimize/montecarlo
+│   ├── cli.py                # 命令行：doctor/search/build/inspect/ir/map/spice/sim/optimize/montecarlo/flow
 │   └── js/                   # 注入编辑器执行的 JS 片段
 │       ├── create_project.js     # 新建 .eprj3 工程并打开原理图页
 │       ├── activate_schematic.js # 打开已有工程时激活原理图页
@@ -141,11 +155,13 @@ lceda-sim-agent/
 │       ├── export_bom.js         # 导出 BOM CSV
 │       ├── probe_search.js       # 器件库搜索（含冷启动重试）
 │       └── delete_project.js     # 删除工程（备用）
-├── cases/                    # 三个案例：case.json + 网表/BOM/IR/映射/SPICE + spec/metrics/opt/mc + 工程镜像
+├── flows/                    # YAML 流程：c2_optimize_apply / c2_corrupt_rollback / c2_verify_only
+├── cases/                    # 三个案例：case.json + 网表/BOM/IR/映射/SPICE + spec/metrics/opt/mc + verify/报告 + 工程镜像
 ├── tests/test_w1.py          # W1 冒烟测试（案例产物、网络引脚、ERC、单元映射、CLI）
 ├── tests/test_w2.py          # W2 测试（网表解析、模型映射、ngspice 网表生成、未映射告警）
 ├── tests/test_w3.py          # W3 测试（指标函数合成用例、三案例真实仿真、约束判定）
 ├── tests/test_w4.py          # W4 测试（E96 工具、参数覆盖、C2 优化结果、C3 蒙特卡洛结果、实时小样本 MC）
+├── tests/test_w5.py          # W5 测试（复验产物、回写网表、报告、流程状态/回滚校验和、实时审批流程）
 └── runs/                     # 运行产物（git 忽略）
 ```
 
@@ -218,13 +234,43 @@ lceda-sim-agent/
 - 产物：`cases/c3_sk_lpf_1k/mc.json`、`mc.md`（基线）、`mc_improved.json`、`mc_improved.md`（复验）；`runs/mc/<case>_<ts>/` 留原始结果。
 - 测试：`tests/test_w4.py` 7 项全过；`test_w1.py` 7 项、`test_w2.py` 12 项、`test_w3.py` 7 项全过。
 
-## 已知限制（W4 阶段）
+## W5 验证结果（2026-12-25，真实运行）
 
-- 回写（经 `lceda-pro` 把优化值写回 `.eprj3`）、复验、门禁回滚在 W5 实现；
+**流程 `c2_optimize_apply`**（`flow run` 停在 `apply` 等审批 → `flow resume` 继续）：
+
+| 步骤 | 动作 | 结果 |
+|---|---|---|
+| snap | 快照工程目录（sha256 清单） | ok，0.07 s |
+| base | 基线仿真（`cases/c2/netlist.net`） | ok，0.68 s（f0 19793.2、Q 9.437、gain_20k 0.884，0/3） |
+| opt | 优化（Nelder-Mead + E96） | ok，41.4 s（R5=75k / R7=357 / R6=169k） |
+| apply | **审批点** → 经 `lceda-pro` API 写回 `Value` 并保存 | 停在 `waiting_approval`；`resume` 后 ok，13.1 s（R5 80kΩ→75kΩ、R7 390Ω→357Ω、R6 160kΩ→169kΩ） |
+| verify | 重新打开工程 → 导出网表 → 重新仿真 → 与优化预测对比 | ok，9.1 s：**最大偏差 0.00e+00**（容差 0.01），约束 **3/3 通过** |
+| report | 生成对比报告 | `cases/c2_bpf_20k/reports/c2_optimize_apply_*.md` |
+
+**回写后工程实际指标**（由回写后的网表 `cases/c2_bpf_20k/netlist_verified.net` 复验）：`f0` = 20091.7 Hz、`Q` = 9.985、`gain_20k` = 0.9976、`peak_gain` = 1.0009、`bw3db` = 2012 Hz —— 与优化预测逐项一致。
+
+**流程 `c2_corrupt_rollback`**（故意把 R5 改成 750 kΩ）：
+
+| 步骤 | 结果 |
+|---|---|
+| snap | 快照（当时工程为 75k/357/169k） |
+| apply | R5 → 750kΩ，13.3 s |
+| verify | 门禁 `passed` 失败：`gain_20k` = 0.100（< 0.98） |
+| rollback | **自动回滚到快照，`checksum_match: true`**；工程文件恢复为 75kΩ/357Ω/169kΩ，流程状态 `blocked` |
+
+**流程 `c2_verify_only`**：验证审批与续跑 —— 首次运行停在 `verify`（`waiting_approval`），`flow resume` 后 `verify` ok、`report` ok、状态 `ok`。
+
+- 产物：`cases/c2_bpf_20k/verify.json`、`netlist_verified.net`、`reports/*.md`；运行记录 `runs/flows/<run_id>/`（`state.json`、`events.jsonl`、`steps/*.json`、`report.md`）；快照 `runs/snapshots/`。
+- 测试：`tests/test_w5.py` 9 项全过（含实时审批流程）；`test_w1`–`test_w4` 全过。
+
+## 已知限制（W5 阶段）
+
+- **回写只改器件的 `Value` 字段**（原理图/仿真值），BOM 里的 `Supplier Part`（立创料号）仍是原器件料号；真实下单前需要把料号也换成同阻值的 E96 料号（例如 75 kΩ 0603 1% 的 LCSC 料号）——列入 W6/后续改进；
 - 案例里的 NE5532 用行为级模型（GBW 10 MHz、SR 9 V/µs、Vos 0.5 mV、Rin 30 kΩ、Rout 30 Ω、摆幅裕量 1.5 V），不等同于厂商 SPICE 模型；
-- 器件来自立创商城库，具体料号见各案例 `bom.csv`（含 1% 电阻、C0G 电容）；C3 复验用的 ±2% C0G 为建议规格（库里 C6476431 为 ±2% 1 nF，C3 现用 C17428932 为 ±5% 10 nF，采购时需换 ±2% 10 nF 或按实测容差）；
+- C3 复验用的 ±2% C0G 为建议规格（库里 C6476431 为 ±2% 1 nF，C3 现用 C17428932 为 ±5% 10 nF，采购时需换 ±2% 10 nF 或按实测容差）；
 - `sim_ac.cir` / `sim_tran.cir` 里的 `.include` 是生成时的绝对路径，换机器/换目录后需重新执行 `spice` / `sim` 生成；
-- W3 起依赖 `numpy`；W4 优化器优先用 `scipy`（缺失时退回模式搜索，结果会差一些）。
+- 仓库里的 `cases/<id>/project/` 是基线镜像；回写后的工程在 LCEDA 项目目录（`~/Documents/LCEDA-Pro/projects/`），需要基线时用 `build --rebuild <case>` 重建；
+- W3 起依赖 `numpy`；W4 优化器优先用 `scipy`（缺失时退回模式搜索，结果会差一些）；W5 流程依赖 `PyYAML`。
 
 ## 许可
 

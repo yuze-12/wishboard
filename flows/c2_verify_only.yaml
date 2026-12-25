@@ -1,0 +1,15 @@
+name: c2_verify_only
+title: "C2 复验（审批示例：快照 → 复验 → 报告）"
+case: c2_bpf_20k
+on_fail: rollback
+steps:
+  - id: snap
+    use: snapshot
+    args: {tag: resume}
+  - id: verify
+    use: verify
+    args: {save: false}
+    approve: true
+    gate: "passed"
+  - id: report
+    use: report

@@ -1,0 +1,22 @@
+name: c2_optimize_apply
+title: "C2 带通：快照 → 仿真 → 优化 → 审批 → 回写 → 复验 → 报告"
+case: c2_bpf_20k
+on_fail: rollback
+steps:
+  - id: snap
+    use: snapshot
+    args: {tag: flow}
+  - id: base
+    use: sim
+  - id: opt
+    use: optimize
+  - id: apply
+    use: apply
+    args: {values: "{{steps.opt.best_params}}"}
+    approve: true
+  - id: verify
+    use: verify
+    args: {expect: "{{steps.opt.best_metrics}}", tolerance: 0.01}
+    gate: "max_deviation <= tolerance and passed"
+  - id: report
+    use: report

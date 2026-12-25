@@ -188,3 +188,54 @@ ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通
 - 快照 / 回滚 / 门禁：改前快照（校验和）、故意改坏（如 R5 ×10）→ 门禁拦截 → 自动回滚 → 校验和一致；
 - 流程编排：YAML 流程（快照→仿真→优化→审批→回写→复验→报告），`approve` 审批点、`dry-run`、事件日志；
 - 验收目标：A6、A7 通过。
+
+---
+
+## W5 · 2026-12-25（提前完成）
+
+### 目标（任务书 W5）
+
+回写（经 `lceda-pro` API 改 C2 的 R5/R7/R6 并保存）→ 重新导网表 → 复验（对比优化预测 ≤1%）；快照/回滚/门禁（改坏 → 拦截 → 自动回滚 → 校验和一致）；YAML 流程编排（审批、续跑、dry-run、事件日志）；验收 A6、A7。
+
+### 完成情况
+
+- [x] `src/lceda_sim_agent/apply.py`：`snapshot()`（复制工程目录 + sha256 清单）、`rollback()`（恢复并校验 checksum）、`apply_values()`（`lceda-pro` 打开 → 读 `otherProperty["Value"]` → `setState_OtherProperty` 写回 → 保存 → 导出网表）、`export_netlist()`、值格式化（`75kΩ` / `357Ω` / `169kΩ` / `10nF`）。
+- [x] `src/lceda_sim_agent/simrun.py`：统一仿真入口（基线 netlist 或给定 netlist 文本），`cli sim` 与流程共用。
+- [x] `src/lceda_sim_agent/flow.py`：YAML 流程引擎 —— 模板 `{{steps.<id>.<key>}}`、审批点 `approve`（`waiting_approval` → `flow resume`）、门禁 `gate`、`on_fail: rollback` 自动回滚、`dry-run`、`events.jsonl` / `state.json` / `steps/*.json`。
+- [x] 流程：`flows/c2_optimize_apply.yaml`（快照→仿真→优化→审批→回写→复验→报告）、`flows/c2_corrupt_rollback.yaml`（故意改坏→门禁→回滚）、`flows/c2_verify_only.yaml`（审批/续跑示例）。
+- [x] CLI：`flow list|run|status|resume`（`--auto-approve`、`--dry-run`、`--json`）。
+- [x] `tests/test_w5.py`（9 项）：复验产物、回写网表 E96 值、报告、流程状态/回滚校验和、模板/门禁/值格式、实时审批流程。
+
+### 验证结果（真实运行，2026-12-25）
+
+**`flow run c2_optimize_apply`**（停在 `apply` → `flow resume`）：
+
+| 步骤 | 耗时 | 结果 |
+|---|---|---|
+| snap | 0.07 s | 快照（sha256 清单） |
+| base | 0.68 s | 基线 0/3（f0 19793.2、Q 9.437、gain_20k 0.884） |
+| opt | 41.4 s | R5=75k / R7=357 / R6=169k |
+| apply（审批后） | 13.1 s | R5 80kΩ→75kΩ、R7 390Ω→357Ω、R6 160kΩ→169kΩ |
+| verify | 9.1 s | **最大偏差 0.00e+00**（容差 0.01），约束 3/3 通过 |
+| report | 0.01 s | `cases/c2_bpf_20k/reports/c2_optimize_apply_*.md` |
+
+- 回写后网表 `cases/c2_bpf_20k/netlist_verified.net`：R5=75kΩ、R7=357Ω、R6=169kΩ；复验指标 f0=20091.7 Hz、Q=9.985、gain_20k=0.9976、peak_gain=1.0009、bw3db=2012 Hz（与优化预测逐项一致）。
+- **`flow run c2_corrupt_rollback`**：R5→750kΩ → `gain_20k`=0.100 门禁 `passed` 失败 → 自动回滚 → `checksum_match: true`，工程恢复 75kΩ/357Ω/169kΩ，状态 `blocked`。
+- **`flow run c2_verify_only`**：停在 `verify`（`waiting_approval`）→ `flow resume` → `verify` ok（8.8 s）、`report` ok、状态 `ok`。
+- 测试：`test_w5.py` 9 项 OK；`test_w1`–`test_w4` 全过。
+
+### 踩过的坑与解法
+
+1. **`otherProperty["Value"]` 才是器件值**：`getState_Name()` 返回模板串 `={Value}`；值在 `getState_OtherProperty()["Value"]`（如 `80kΩ`），写回用 `c.toAsync().setState_OtherProperty({...op, Value: "75kΩ"})` + `done()`，保存后网表 `Value` 字段即更新（`Description`/`LCSC Part Name` 仍是原料号元数据）。
+2. **`_run_steps` 里误用未定义变量 `runs_dir`** → 改为 `RUNS_DIR`。
+3. **回写只改 Value、不改立创料号**：BOM 的 `Supplier Part` 仍指向原 80kΩ 料号 → 记入已知限制，W6 可加"按 E96 值换料号"。
+4. 测试断言过严（检查网表不含旧值字符串）→ 原料号元数据仍含旧值；改为解析网表 `Value` 字段断言。
+5. 仓库 `cases/<id>/project/` 保持为**基线镜像**；回写后的工程在 LCEDA 项目目录，复验证据用 `verify.json` + `netlist_verified.net` + 报告，不覆盖基线。
+
+### 下周（W6）计划
+
+- 三案例端到端复跑脚本（README 命令可复现 C1–C3）与 `docs/REPRODUCE.md`；
+- 多模型兼容矩阵：同一组案例在 ≥3 家模型/宿主（如 WorkBuddy、DeepSeek、Qwen）跑通并记录模型名/版本/命令/预期/结果；
+- 架构图/流程图（mermaid + PNG）；`README` 的"目标验收表"勾选 A1–A10；
+- 可选：按 E96 值替换 LCSC 料号的回写增强；
+- 验收目标：A8、A9 通过。
