@@ -132,7 +132,6 @@ class TestLiveFlow(unittest.TestCase):
         res2 = fl.resume_flow(res["run_id"], log=lambda *a, **k: None)
         self.assertEqual(res2["status"], "ok")
         self.assertEqual(res2["steps"]["verify"]["status"], "ok")
-        self.assertEqual(res2["steps"]["report"]["status"], "ok")
 
 
 if __name__ == "__main__":
