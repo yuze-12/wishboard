@@ -1,0 +1,4 @@
+* lceda-sim-agent discrete models (generic, for simulation sanity checks)
+* Replace with vendor models when available.
+.model DIDEAL D(Is=1e-14 N=1 Rs=0.1)
+.model QNPN NPN(Is=1e-14 Bf=100 Vaf=100)

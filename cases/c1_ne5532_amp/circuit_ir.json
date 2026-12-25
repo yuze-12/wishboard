@@ -1,0 +1,292 @@
+{
+  "case": "c1_ne5532_amp",
+  "components": [
+    {
+      "ref": "U1",
+      "mpn": "NE5532DR",
+      "lcsc": "C7426",
+      "footprint": "SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL",
+      "value": "",
+      "parttype": "NE5532DR",
+      "description": "放大器数:2;轨到轨:-;增益带宽积(GBW):10MHz;输入失调电压(Vos):500uV;压摆率(SR):9V/us;输入偏置电流(Ib):1uA;",
+      "pins": {
+        "1": "O1",
+        "5": "O1",
+        "2": "A1",
+        "3": "IN",
+        "8": "VCC",
+        "4": "VEE",
+        "6": "A2",
+        "7": "O2"
+      }
+    },
+    {
+      "ref": "R1",
+      "mpn": "0603WAF1002T5E",
+      "lcsc": "C25804",
+      "footprint": "R0603",
+      "value": "10kΩ",
+      "parttype": "0603WAF1002T5E",
+      "description": "电阻类型:厚膜电阻;阻值:10kΩ;精度:±1%;功率:100mW;工作电压:75V;温度系数:±100ppm/℃;",
+      "pins": {
+        "2": "O1",
+        "1": "A1"
+      }
+    },
+    {
+      "ref": "R2",
+      "mpn": "0603WAF1002T5E",
+      "lcsc": "C25804",
+      "footprint": "R0603",
+      "value": "10kΩ",
+      "parttype": "0603WAF1002T5E",
+      "description": "电阻类型:厚膜电阻;阻值:10kΩ;精度:±1%;功率:100mW;工作电压:75V;温度系数:±100ppm/℃;",
+      "pins": {
+        "2": "A1",
+        "1": "GND"
+      }
+    },
+    {
+      "ref": "R3",
+      "mpn": "0603WAF1002T5E",
+      "lcsc": "C25804",
+      "footprint": "R0603",
+      "value": "10kΩ",
+      "parttype": "0603WAF1002T5E",
+      "description": "电阻类型:厚膜电阻;阻值:10kΩ;精度:±1%;功率:100mW;工作电压:75V;温度系数:±100ppm/℃;",
+      "pins": {
+        "1": "A2",
+        "2": "O2"
+      }
+    },
+    {
+      "ref": "R4",
+      "mpn": "0603WAF1002T5E",
+      "lcsc": "C25804",
+      "footprint": "R0603",
+      "value": "10kΩ",
+      "parttype": "0603WAF1002T5E",
+      "description": "电阻类型:厚膜电阻;阻值:10kΩ;精度:±1%;功率:100mW;工作电压:75V;温度系数:±100ppm/℃;",
+      "pins": {
+        "2": "A2",
+        "1": "GND"
+      }
+    },
+    {
+      "ref": "R5",
+      "mpn": "RC0603DR-0747RL",
+      "lcsc": "C471823",
+      "footprint": "R0603",
+      "value": "47Ω",
+      "parttype": "RC0603DR-0747RL",
+      "description": "电阻类型:厚膜电阻;阻值:47Ω;精度:±0.5%;功率:100mW;工作电压:75V;温度系数:±100ppm/℃;",
+      "pins": {
+        "1": "O2",
+        "2": "OUT"
+      }
+    },
+    {
+      "ref": "R6",
+      "mpn": "0603WAF1002T5E",
+      "lcsc": "C25804",
+      "footprint": "R0603",
+      "value": "10kΩ",
+      "parttype": "0603WAF1002T5E",
+      "description": "电阻类型:厚膜电阻;阻值:10kΩ;精度:±1%;功率:100mW;工作电压:75V;温度系数:±100ppm/℃;",
+      "pins": {
+        "2": "GND",
+        "1": "OUT"
+      }
+    },
+    {
+      "ref": "C1",
+      "mpn": "CC0603KRX7R9BB104",
+      "lcsc": "C14663",
+      "footprint": "C0603",
+      "value": "100nF",
+      "parttype": "CC0603KRX7R9BB104",
+      "description": "容值:100nF;精度:±10%;额定电压:50V;温度系数:X7R;",
+      "pins": {
+        "1": "VCC",
+        "2": "GND"
+      }
+    },
+    {
+      "ref": "C2",
+      "mpn": "CC0603KRX7R9BB104",
+      "lcsc": "C14663",
+      "footprint": "C0603",
+      "value": "100nF",
+      "parttype": "CC0603KRX7R9BB104",
+      "description": "容值:100nF;精度:±10%;额定电压:50V;温度系数:X7R;",
+      "pins": {
+        "1": "VEE",
+        "2": "GND"
+      }
+    }
+  ],
+  "nets": {
+    "O1": [
+      {
+        "ref": "U1",
+        "pin": "1",
+        "pin_name": "NE5532DR-OUT1",
+        "type": "Output"
+      },
+      {
+        "ref": "U1",
+        "pin": "5",
+        "pin_name": "NE5532DR-IN2+",
+        "type": "Passive"
+      },
+      {
+        "ref": "R1",
+        "pin": "2",
+        "pin_name": "0603WAF1002T5E-2",
+        "type": "Input"
+      }
+    ],
+    "A1": [
+      {
+        "ref": "U1",
+        "pin": "2",
+        "pin_name": "NE5532DR-IN1-",
+        "type": "Passive"
+      },
+      {
+        "ref": "R1",
+        "pin": "1",
+        "pin_name": "0603WAF1002T5E-1",
+        "type": "Input"
+      },
+      {
+        "ref": "R2",
+        "pin": "2",
+        "pin_name": "0603WAF1002T5E-2",
+        "type": "Input"
+      }
+    ],
+    "IN": [
+      {
+        "ref": "U1",
+        "pin": "3",
+        "pin_name": "NE5532DR-IN1+",
+        "type": "Passive"
+      }
+    ],
+    "VCC": [
+      {
+        "ref": "U1",
+        "pin": "8",
+        "pin_name": "NE5532DR-VCC+",
+        "type": "Passive"
+      },
+      {
+        "ref": "C1",
+        "pin": "1",
+        "pin_name": "CC0603KRX7R9BB104-1",
+        "type": "Passive"
+      }
+    ],
+    "VEE": [
+      {
+        "ref": "U1",
+        "pin": "4",
+        "pin_name": "NE5532DR-VCC-/GND",
+        "type": "Passive"
+      },
+      {
+        "ref": "C2",
+        "pin": "1",
+        "pin_name": "CC0603KRX7R9BB104-1",
+        "type": "Passive"
+      }
+    ],
+    "A2": [
+      {
+        "ref": "U1",
+        "pin": "6",
+        "pin_name": "NE5532DR-IN2-",
+        "type": "Passive"
+      },
+      {
+        "ref": "R3",
+        "pin": "1",
+        "pin_name": "0603WAF1002T5E-1",
+        "type": "Input"
+      },
+      {
+        "ref": "R4",
+        "pin": "2",
+        "pin_name": "0603WAF1002T5E-2",
+        "type": "Input"
+      }
+    ],
+    "O2": [
+      {
+        "ref": "U1",
+        "pin": "7",
+        "pin_name": "NE5532DR-OUT2",
+        "type": "Output"
+      },
+      {
+        "ref": "R3",
+        "pin": "2",
+        "pin_name": "0603WAF1002T5E-2",
+        "type": "Input"
+      },
+      {
+        "ref": "R5",
+        "pin": "1",
+        "pin_name": "RC0603DR-0747RL-1",
+        "type": "Passive"
+      }
+    ],
+    "GND": [
+      {
+        "ref": "R2",
+        "pin": "1",
+        "pin_name": "0603WAF1002T5E-1",
+        "type": "Input"
+      },
+      {
+        "ref": "R4",
+        "pin": "1",
+        "pin_name": "0603WAF1002T5E-1",
+        "type": "Input"
+      },
+      {
+        "ref": "R6",
+        "pin": "2",
+        "pin_name": "0603WAF1002T5E-2",
+        "type": "Input"
+      },
+      {
+        "ref": "C1",
+        "pin": "2",
+        "pin_name": "CC0603KRX7R9BB104-2",
+        "type": "Passive"
+      },
+      {
+        "ref": "C2",
+        "pin": "2",
+        "pin_name": "CC0603KRX7R9BB104-2",
+        "type": "Passive"
+      }
+    ],
+    "OUT": [
+      {
+        "ref": "R5",
+        "pin": "2",
+        "pin_name": "RC0603DR-0747RL-2",
+        "type": "Passive"
+      },
+      {
+        "ref": "R6",
+        "pin": "1",
+        "pin_name": "0603WAF1002T5E-1",
+        "type": "Input"
+      }
+    ]
+  }
+}

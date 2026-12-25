@@ -1,0 +1,242 @@
+{
+  "case": "c2_bpf_20k",
+  "components": [
+    {
+      "ref": "U1",
+      "mpn": "NE5532DR",
+      "lcsc": "C7426",
+      "footprint": "SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL",
+      "value": "",
+      "parttype": "NE5532DR",
+      "description": "放大器数:2;轨到轨:-;增益带宽积(GBW):10MHz;输入失调电压(Vos):500uV;压摆率(SR):9V/us;输入偏置电流(Ib):1uA;",
+      "pins": {
+        "1": "OUT",
+        "2": "INV",
+        "3": "GND",
+        "8": "VCC",
+        "4": "VEE"
+      }
+    },
+    {
+      "ref": "R5",
+      "mpn": "CR0603F80KP05",
+      "lcsc": "C5309890",
+      "footprint": "R0603",
+      "value": "80kΩ",
+      "parttype": "CR0603F80KP05",
+      "description": "电阻类型:厚膜电阻;阻值:80kΩ;精度:±1%;",
+      "pins": {
+        "2": "A",
+        "1": "IN"
+      }
+    },
+    {
+      "ref": "R7",
+      "mpn": "HPCR0603F390RK9",
+      "lcsc": "C365155",
+      "footprint": "R0603",
+      "value": "390Ω",
+      "parttype": "HPCR0603F390RK9",
+      "description": "电阻类型:厚膜电阻;阻值:390Ω;精度:±1%;功率:125mW;工作电压:50V;温度系数:±100ppm/℃;",
+      "pins": {
+        "2": "GND",
+        "1": "A"
+      }
+    },
+    {
+      "ref": "R6",
+      "mpn": "AC0603FR-07160KL",
+      "lcsc": "C227605",
+      "footprint": "R0603",
+      "value": "160kΩ",
+      "parttype": "AC0603FR-07160KL",
+      "description": "电阻类型:厚膜电阻;阻值:160kΩ;精度:±1%;功率:100mW;工作电压:75V;温度系数:±100ppm/℃;",
+      "pins": {
+        "2": "OUT",
+        "1": "INV"
+      }
+    },
+    {
+      "ref": "C1",
+      "mpn": "C1608C0G1H102G080AA",
+      "lcsc": "C6476431",
+      "footprint": "C0603",
+      "value": "1nF",
+      "parttype": "C1608C0G1H102G080AA",
+      "description": "容值:1nF;精度:±2%;额定电压:50V;",
+      "pins": {
+        "2": "INV",
+        "1": "A"
+      }
+    },
+    {
+      "ref": "C2",
+      "mpn": "C1608C0G1H102G080AA",
+      "lcsc": "C6476431",
+      "footprint": "C0603",
+      "value": "1nF",
+      "parttype": "C1608C0G1H102G080AA",
+      "description": "容值:1nF;精度:±2%;额定电压:50V;",
+      "pins": {
+        "2": "OUT",
+        "1": "A"
+      }
+    },
+    {
+      "ref": "C3",
+      "mpn": "CC0603KRX7R9BB104",
+      "lcsc": "C14663",
+      "footprint": "C0603",
+      "value": "100nF",
+      "parttype": "CC0603KRX7R9BB104",
+      "description": "容值:100nF;精度:±10%;额定电压:50V;温度系数:X7R;",
+      "pins": {
+        "2": "GND",
+        "1": "VCC"
+      }
+    },
+    {
+      "ref": "C4",
+      "mpn": "CC0603KRX7R9BB104",
+      "lcsc": "C14663",
+      "footprint": "C0603",
+      "value": "100nF",
+      "parttype": "CC0603KRX7R9BB104",
+      "description": "容值:100nF;精度:±10%;额定电压:50V;温度系数:X7R;",
+      "pins": {
+        "2": "GND",
+        "1": "VEE"
+      }
+    }
+  ],
+  "nets": {
+    "OUT": [
+      {
+        "ref": "U1",
+        "pin": "1",
+        "pin_name": "NE5532DR-OUT1",
+        "type": "Output"
+      },
+      {
+        "ref": "R6",
+        "pin": "2",
+        "pin_name": "AC0603FR-07160KL-2",
+        "type": "Passive"
+      },
+      {
+        "ref": "C2",
+        "pin": "2",
+        "pin_name": "C1608C0G1H102G080AA-2",
+        "type": "Passive"
+      }
+    ],
+    "INV": [
+      {
+        "ref": "U1",
+        "pin": "2",
+        "pin_name": "NE5532DR-IN1-",
+        "type": "Passive"
+      },
+      {
+        "ref": "R6",
+        "pin": "1",
+        "pin_name": "AC0603FR-07160KL-1",
+        "type": "Passive"
+      },
+      {
+        "ref": "C1",
+        "pin": "2",
+        "pin_name": "C1608C0G1H102G080AA-2",
+        "type": "Passive"
+      }
+    ],
+    "GND": [
+      {
+        "ref": "U1",
+        "pin": "3",
+        "pin_name": "NE5532DR-IN1+",
+        "type": "Passive"
+      },
+      {
+        "ref": "R7",
+        "pin": "2",
+        "pin_name": "HPCR0603F390RK9-2",
+        "type": "Passive"
+      },
+      {
+        "ref": "C3",
+        "pin": "2",
+        "pin_name": "CC0603KRX7R9BB104-2",
+        "type": "Passive"
+      },
+      {
+        "ref": "C4",
+        "pin": "2",
+        "pin_name": "CC0603KRX7R9BB104-2",
+        "type": "Passive"
+      }
+    ],
+    "VCC": [
+      {
+        "ref": "U1",
+        "pin": "8",
+        "pin_name": "NE5532DR-VCC+",
+        "type": "Passive"
+      },
+      {
+        "ref": "C3",
+        "pin": "1",
+        "pin_name": "CC0603KRX7R9BB104-1",
+        "type": "Passive"
+      }
+    ],
+    "VEE": [
+      {
+        "ref": "U1",
+        "pin": "4",
+        "pin_name": "NE5532DR-VCC-/GND",
+        "type": "Passive"
+      },
+      {
+        "ref": "C4",
+        "pin": "1",
+        "pin_name": "CC0603KRX7R9BB104-1",
+        "type": "Passive"
+      }
+    ],
+    "A": [
+      {
+        "ref": "R5",
+        "pin": "2",
+        "pin_name": "CR0603F80KP05-2",
+        "type": "Passive"
+      },
+      {
+        "ref": "R7",
+        "pin": "1",
+        "pin_name": "HPCR0603F390RK9-1",
+        "type": "Passive"
+      },
+      {
+        "ref": "C1",
+        "pin": "1",
+        "pin_name": "C1608C0G1H102G080AA-1",
+        "type": "Passive"
+      },
+      {
+        "ref": "C2",
+        "pin": "1",
+        "pin_name": "C1608C0G1H102G080AA-1",
+        "type": "Passive"
+      }
+    ],
+    "IN": [
+      {
+        "ref": "R5",
+        "pin": "1",
+        "pin_name": "CR0603F80KP05-1",
+        "type": "Passive"
+      }
+    ]
+  }
+}

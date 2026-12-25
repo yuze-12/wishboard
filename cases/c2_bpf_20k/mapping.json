@@ -1,0 +1,105 @@
+{
+  "case": "c2_bpf_20k",
+  "mapped": 8,
+  "total": 8,
+  "unmapped": [],
+  "notes": [
+    "U1: unit B (pins 5/6/7) not connected -> skipped in simulation"
+  ],
+  "items": [
+    {
+      "ref": "U1",
+      "lcsc": "C7426",
+      "mpn": "NE5532DR",
+      "value_raw": "",
+      "footprint": "SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL",
+      "kind": "opamp_dual",
+      "model": "NE5532",
+      "value": null,
+      "pins": {
+        "A": {
+          "out": "1",
+          "inn": "2",
+          "inp": "3"
+        },
+        "B": {
+          "inp": "5",
+          "inn": "6",
+          "out": "7"
+        },
+        "vcc": "8",
+        "vee": "4"
+      }
+    },
+    {
+      "ref": "R5",
+      "lcsc": "C5309890",
+      "mpn": "CR0603F80KP05",
+      "value_raw": "80kΩ",
+      "footprint": "R0603",
+      "kind": "R",
+      "model": "R",
+      "value": 80000.0
+    },
+    {
+      "ref": "R7",
+      "lcsc": "C365155",
+      "mpn": "HPCR0603F390RK9",
+      "value_raw": "390Ω",
+      "footprint": "R0603",
+      "kind": "R",
+      "model": "R",
+      "value": 390.0
+    },
+    {
+      "ref": "R6",
+      "lcsc": "C227605",
+      "mpn": "AC0603FR-07160KL",
+      "value_raw": "160kΩ",
+      "footprint": "R0603",
+      "kind": "R",
+      "model": "R",
+      "value": 160000.0
+    },
+    {
+      "ref": "C1",
+      "lcsc": "C6476431",
+      "mpn": "C1608C0G1H102G080AA",
+      "value_raw": "1nF",
+      "footprint": "C0603",
+      "kind": "C",
+      "model": "C",
+      "value": 1e-09
+    },
+    {
+      "ref": "C2",
+      "lcsc": "C6476431",
+      "mpn": "C1608C0G1H102G080AA",
+      "value_raw": "1nF",
+      "footprint": "C0603",
+      "kind": "C",
+      "model": "C",
+      "value": 1e-09
+    },
+    {
+      "ref": "C3",
+      "lcsc": "C14663",
+      "mpn": "CC0603KRX7R9BB104",
+      "value_raw": "100nF",
+      "footprint": "C0603",
+      "kind": "C",
+      "model": "C",
+      "value": 1.0000000000000001e-07
+    },
+    {
+      "ref": "C4",
+      "lcsc": "C14663",
+      "mpn": "CC0603KRX7R9BB104",
+      "value_raw": "100nF",
+      "footprint": "C0603",
+      "kind": "C",
+      "model": "C",
+      "value": 1.0000000000000001e-07
+    }
+  ]
+}

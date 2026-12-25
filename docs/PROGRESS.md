@@ -49,3 +49,46 @@
 - SPICE 模型库：电阻/电容/电感、独立源（VDC/VSIN）、NE5532 行为级运放（双单元）、二极管/三极管；LCSC 料号 → 模型映射；
 - 未识别器件显式告警；C1 网表 → ngspice 网表生成；
 - 验收目标：A2（并开始 A3 的仿真运行）。
+
+---
+
+## W2 · 2026-12-25（提前完成）
+
+### 目标（任务书 W2）
+
+网表解析 → 电路 IR；SPICE 模型库与映射；未识别器件告警；C1 网表 → ngspice 网表生成。
+
+### 完成情况
+
+- [x] `src/lceda_sim_agent/netlist.py`：解析 `lceda-pro` 导出的 Protel 2.0 网表（器件块 + 网络段），阻容值解析（`10kΩ→10000`、`100nF→1e-7`、`15.8kΩ→15800`、`10nF→1e-8`）；输出 `circuit_ir.json`。
+- [x] `models/opamp.lib`（行为级 `OPAMP_CORE`：单极点 + tanh 压摆 + 摆幅钳位 + 输出电阻 + 失调；`NE5532/TL072/OP07/OPAMP_IDEAL`）与 `models/discrete.lib`（`DIDEAL`、`QNPN`）。
+- [x] `src/lceda_sim_agent/models.py`：LCSC / MPN / 封装映射；`C7426`（NE5532DR）→ 双运放（A：1/2/3，B：5/6/7，VCC 8，VEE 4）；未识别器件进 `unmapped` 列表；未接线的单元 B 记 `notes` 并在网表注释说明。
+- [x] `src/lceda_sim_agent/spice.py`：IR → ngspice 网表（`GND→0`、VCC/VEE/IN 源、双单元展开 `XU1A`/`XU1B`、R/C 工程记法、AC/TRAN 分析卡、`.include` 模型库）；有未映射器件时抛 `SpiceError`，不静默生成。
+- [x] CLI：`ir` / `map` / `spice --analysis ac|tran|--all`；3 个案例生成 `circuit_ir.json`、`mapping.json`、`sim_ac.cir`、`sim_tran.cir`。
+- [x] `tests/test_w2.py`（12 项）：值解析、IR 结构、映射计数、未映射告警、C1/C2/C3 网表关键行、生成文件存在。
+
+### 验证结果（真实运行，2026-12-25）
+
+| 项 | 结果 |
+|---|---|
+| C1 IR / 映射 | 9 器件 / 9 网络；NE5532×1 + R×6 + C×2；未映射 0；生成 `XU1A IN A1 VCC VEE O1 NE5532` 与 `XU1B O1 A2 VCC VEE O2 NE5532` |
+| C2 IR / 映射 | 8 器件 / 7 网络；NE5532×1 + R×3 + C×4；未映射 0；单元 B 未接 → `skipped` |
+| C3 IR / 映射 | 7 器件 / 7 网络；NE5532×1 + R×2 + C×4；未映射 0；单元 B 未接 → `skipped` |
+| ngspice AC 冒烟（C1） | `\|V(OUT)\|` = 3.981 @1 kHz、3.979 @100 kHz、3.775 @1 MHz（手算 4.0×，偏差 0.47%） |
+| ngspice AC 冒烟（C2） | 0.879 @20 kHz（基线；W4 优化目标 1.0） |
+| ngspice AC 冒烟（C3） | 0.990 @100 Hz、0.504 @1 kHz、0.010 @10 kHz（Q=0.5，f0≈1.007 kHz） |
+| 测试 | `tests/test_w2.py` 12 项 OK；`tests/test_w1.py` 7 项 OK |
+
+### 踩过的坑与解法
+
+1. **器件块里 `Relevance` 的值是 `[]`**：按 `[` 切分会把块截断（U1 丢失 `Supplier Part`）→ 改为“整行等于 `[` / `]`”的状态机切块。
+2. **最后一个器件块丢失**（C1 的 C2、C2/C3 的 C4）：`text[:text.rfind("]")]` 把最后一个块自己的结束 `]` 切掉了 → 改为 `text[: idx + 1]`。
+3. **C3 的 `-3 dB` 不是 `f0`**：单位增益等元件 Sallen-Key 的 Q=0.5，`-3 dB` 在 `0.6436·f0 ≈ 648 Hz`；已在 `case.json` 的 targets 与 README 中改正（自然频率 f0≈1.007 kHz）。
+4. **`.include` 为绝对路径**：换机器/目录后需重新执行 `spice` 生成（已记入 README 已知限制）。
+
+### 下周（W3）计划
+
+- ngspice 批处理运行器（`-b -o log`，`wrdata` 输出 CSV，隐藏窗口）与波形解析；
+- 指标函数库：`gain_at`、`db_at`、`fc_3db`、`bw3db`、`f0`、`Q`、`mean/offset`、`pp`、`clip_frac`；
+- 验证 spec（指标 + 约束门禁表达式）与 `sim` 命令：C1 AC/TRAN、C2/C3 基线指标；
+- 验收目标：A3 通过（指标与手算/期望偏差 ≤5%）。

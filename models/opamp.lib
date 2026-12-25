@@ -1,0 +1,39 @@
+* circuit-studio behavioral op-amp library (v1)
+*
+* OPAMP_CORE is a single-pole amplifier with tanh slew limiting, rail clamp and
+* output resistance. It is NOT a foundry model; it reproduces the datasheet
+* numbers that matter for filter / demodulator design: GBW, slew rate, output
+* swing headroom and input offset. Replace with a vendor macro-model when the
+* real part is chosen.
+*
+* params: A0 open-loop DC gain, GBW [Hz], SR [V/s], VCL output headroom [V],
+*         ROUT [ohm], RIN [ohm], VOS [V], GM input transconductance [S]
+.subckt OPAMP_CORE inp inn vpp vnn out params: A0=1e6 GBW=3e6 SR=13e6 ROUT=50 VCL=1.5 RIN=1e12 VOS=0 GM=1e-3
+Rin inp inn {RIN}
+Vos inp inp1 DC {VOS}
+Bgm 0 n1 I = {SR*GM/(6.283185307*GBW)}*tanh(V(inp1,inn)*{GM}/({SR*GM/(6.283185307*GBW)}))
+Rdc n1 0 {A0/GM}
+Cd n1 0 {GM/(6.283185307*GBW)}
+Bout n2 0 V = max(min(V(n1), V(vpp)-{VCL}), V(vnn)+{VCL})
+Rout n2 out {ROUT}
+.ends OPAMP_CORE
+*
+* OP07  : GBW 0.6 MHz, SR 0.3 V/us, Vos 25 uV, Rin 30 MOhm, Rout 60 Ohm
+.subckt OP07 inp inn vpp vnn out
+X1 inp inn vpp vnn out OPAMP_CORE GBW=0.6e6 SR=0.3e6 VOS=25u RIN=30e6 ROUT=60 VCL=1.5
+.ends OP07
+*
+* TL072 : GBW 3 MHz, SR 13 V/us, Vos 3 mV, Rin 1 TOhm, Rout 100 Ohm
+.subckt TL072 inp inn vpp vnn out
+X1 inp inn vpp vnn out OPAMP_CORE GBW=3e6 SR=13e6 VOS=3m RIN=1e12 ROUT=100 VCL=1.5
+.ends TL072
+*
+* NE5532: GBW 10 MHz, SR 9 V/us, Vos 0.5 mV, Rin 30 kOhm, Rout 30 Ohm
+.subckt NE5532 inp inn vpp vnn out
+X1 inp inn vpp vnn out OPAMP_CORE GBW=10e6 SR=9e6 VOS=0.5m RIN=30e3 ROUT=30 VCL=1.5
+.ends NE5532
+*
+* Generic ideal-ish op-amp for control loops
+.subckt OPAMP_IDEAL inp inn vpp vnn out
+X1 inp inn vpp vnn out OPAMP_CORE GBW=100e6 SR=100e6 VOS=0 RIN=1e12 ROUT=1 VCL=0.2
+.ends OPAMP_IDEAL

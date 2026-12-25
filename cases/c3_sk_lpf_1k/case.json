@@ -25,10 +25,9 @@
   },
   "targets": {
     "supply": "+/-12 V (VCC/VEE)",
-    "fc": "1 kHz (R=15.8k, C=10nF -> 1007 Hz) +/-5%",
-    "gain": "0 dB passband (unity)",
-    "Q": "0.5 (equal-component Sallen-Key)",
-    "tolerance": "R +/-1%, C +/-5% -> Monte Carlo yield target >= 90%"
+    "f0": "natural frequency 1/(2*pi*R*C) = 1007 Hz (R=15.8k, C=10nF), target 1 kHz +/-5%",
+    "gain": "unity DC gain; Q=0.5 (equal-component unity-gain Sallen-Key) -> -3 dB at ~648 Hz",
+    "tolerance": "R +/-1%, C +/-5% -> Monte Carlo yield on f0 within +/-5% target >= 90%"
   },
-  "notes": "Sallen-Key unity-gain LPF: IN-R1-N1-R2-N2; N1-C1-OUT; N2-C2-GND; IN1+=N2; IN1-=OUT; OUT1=OUT. Unused unit2 (pins 5/6/7) NC."
+  "notes": "Sallen-Key unity-gain LPF: IN-R1-N1-R2-N2; N1-C1-OUT; N2-C2-GND; IN1+=N2; IN1-=OUT; OUT1=OUT. Unused unit2 (pins 5/6/7) NC. Q=0.5 so the -3 dB point is 0.6436*f0 (~648 Hz), not f0."
 }

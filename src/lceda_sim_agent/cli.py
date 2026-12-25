@@ -15,6 +15,7 @@ from .lceda import Lceda, LcedaError, parse_json
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CASES_DIR = os.path.join(ROOT, "cases")
 RUNS_DIR = os.path.join(ROOT, "runs")
+MODELS_DIR = os.path.join(ROOT, "models")
 
 
 def _dump(path, text):
@@ -138,6 +139,54 @@ def cmd_inspect(args):
         lc.close(sid, destroy=True)
 
 
+def _ir_and_case(case_id):
+    from .netlist import load_ir
+    case = _load_case(case_id)
+    ir = load_ir(os.path.join(CASES_DIR, case_id), case_id)
+    return case, ir
+
+
+def cmd_ir(args):
+    case, ir = _ir_and_case(args.case)
+    out = os.path.join(CASES_DIR, args.case, "circuit_ir.json")
+    _dump(out, json.dumps(ir, ensure_ascii=False, indent=2))
+    print(json.dumps({
+        "case": args.case, "components": len(ir["components"]), "nets": len(ir["nets"]),
+        "out": out,
+    }, ensure_ascii=False, indent=2))
+
+
+def cmd_map(args):
+    from .models import map_ir
+    case, ir = _ir_and_case(args.case)
+    m = map_ir(ir)
+    out = os.path.join(CASES_DIR, args.case, "mapping.json")
+    _dump(out, json.dumps(m, ensure_ascii=False, indent=2))
+    kinds = {}
+    for it in m["items"]:
+        kinds[it["kind"]] = kinds.get(it["kind"], 0) + 1
+    print(json.dumps({
+        "case": args.case, "mapped": m["mapped"], "total": m["total"], "kinds": kinds,
+        "unmapped": m["unmapped"], "notes": m["notes"], "out": out,
+    }, ensure_ascii=False, indent=2))
+
+
+def cmd_spice(args):
+    from .models import map_ir
+    from .spice import generate
+    case, ir = _ir_and_case(args.case)
+    m = map_ir(ir)
+    libs = [os.path.join(MODELS_DIR, "opamp.lib"), os.path.join(MODELS_DIR, "discrete.lib")]
+    analyses = ["ac", "tran"] if args.all else [args.analysis]
+    outs = []
+    for a in analyses:
+        txt = generate(ir, m, analysis=a, lib_paths=libs, title=case["id"])
+        p = os.path.join(CASES_DIR, args.case, f"sim_{a}.cir")
+        _dump(p, txt)
+        outs.append(p)
+    print(json.dumps({"case": args.case, "outputs": outs}, ensure_ascii=False, indent=2))
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="lceda-sim-agent", description=__doc__)
     p.add_argument("--version", action="version", version=__version__)
@@ -158,6 +207,20 @@ def main(argv=None):
     sp = sub.add_parser("inspect", help="open an existing case project, run ERC and export netlist")
     sp.add_argument("case")
     sp.set_defaults(fn=cmd_inspect)
+
+    sp = sub.add_parser("ir", help="parse netlist.net into circuit_ir.json")
+    sp.add_argument("case")
+    sp.set_defaults(fn=cmd_ir)
+
+    sp = sub.add_parser("map", help="map components to SPICE models (mapping.json, reports unmapped)")
+    sp.add_argument("case")
+    sp.set_defaults(fn=cmd_map)
+
+    sp = sub.add_parser("spice", help="generate ngspice netlist (sim_ac.cir / sim_tran.cir)")
+    sp.add_argument("case")
+    sp.add_argument("--analysis", choices=["ac", "tran"], default="ac")
+    sp.add_argument("--all", action="store_true", help="generate both ac and tran")
+    sp.set_defaults(fn=cmd_spice)
 
     args = p.parse_args(argv)
     try:

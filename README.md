@@ -5,7 +5,7 @@
 
 **参赛话题：`#嘉立创EDA AI生态热身赛`** ｜ 赛道：**AI Agent 赛道** ｜ 周期：2026-12-25 ~ 2027-02-12
 
-> 当前状态：**W1 完成（2026-12-25）** —— 立项、仓库骨架、`lceda-pro` 桥接打通、3 个 `.eprj3` 案例工程已建立。
+> 当前状态：**W2 完成（2026-12-25）** —— W1 立项/仓库/`lceda-pro` 桥接/3 个 `.eprj3` 案例工程；W2 网表解析 → 电路 IR → 模型映射 → ngspice 网表生成（已用 ngspice 冒烟跑通 AC）。
 > 进度与周报见 [`docs/PROGRESS.md`](docs/PROGRESS.md)，目标验收表见 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)，完整任务书见 [`docs/TASK.md`](docs/TASK.md)。
 
 ## 它解决什么问题
@@ -31,7 +31,7 @@
 |---|---|---|---|
 | **C1** `c1_ne5532_amp` | NE5532 两级同相放大（每级 2×，总 4×），±12 V，47 Ω 输出隔离 + 10 kΩ 负载 | 增益 4.0 V/V ±5%、带宽 ≥200 kHz、失调 ≤50 mV、无削顶 | 原理图已建，ERC 1 条预期警告（单引脚 `IN` 网络） |
 | **C2** `c2_bpf_20k` | NE5532 二阶 MFB 带通（R5=80k、R7=390、R6=160k、C1=C2=1 nF） | `f0` 20 kHz ±1%、`Q` 10 ±5%、增益 ≈1，输出 E96 标准值 | 原理图已建，ERC 1 条预期警告（`IN`） |
-| **C3** `c3_sk_lpf_1k` | NE5532 Sallen-Key 二阶低通（R=15.8k、C=10 nF，单位增益） | `fc` 1 kHz ±5%、0 dB 通带；1% 容差蒙特卡洛达标率 ≥90% | 原理图已建，ERC 1 条预期警告（`IN`） |
+| **C3** `c3_sk_lpf_1k` | NE5532 Sallen-Key 二阶低通（R=15.8k、C=10 nF，单位增益） | 自然频率 `f0` 1 kHz ±5%（Q=0.5，-3 dB ≈ 648 Hz）；1% 容差蒙特卡洛达标率 ≥90% | 原理图已建，ERC 1 条预期警告（`IN`） |
 
 每个案例目录（`cases/<id>/`）包含：
 
@@ -39,6 +39,9 @@
 - `netlist.net`：由 `lceda-pro` 导出的 Protel 2.0 网表（真实运行产物）；
 - `bom.csv`：由 `lceda-pro` 导出的 BOM；
 - `build.json`：建工程全过程原始返回（放置、连线、NC、ERC 计数、耗时）；
+- `circuit_ir.json`：网表解析后的电路 IR（器件、位号、参数值、引脚→网络）；
+- `mapping.json`：器件 → SPICE 模型映射结果（含未映射告警与说明）；
+- `sim_ac.cir` / `sim_tran.cir`：生成的 ngspice 网表（AC 扫频 / TRAN 瞬态）；
 - `project/`：工程镜像（`.eprj3` 及 `sch/`、`pcb/`、`panel/`），可直接用嘉立创EDA 专业版打开。
 
 ## 快速开始
@@ -67,8 +70,14 @@ python -m lceda_sim_agent build c3_sk_lpf_1k
 # 4) 打开已有案例工程做体检（ERC + 导出网表）
 python -m lceda_sim_agent inspect c1_ne5532_amp
 
-# 5) W1 冒烟测试（离线校验产物 + 在线 CLI 探测）
+# 5) W2：网表 → 电路 IR → 模型映射 → ngspice 网表
+python -m lceda_sim_agent ir c1_ne5532_amp          # cases/<id>/circuit_ir.json
+python -m lceda_sim_agent map c1_ne5532_amp         # cases/<id>/mapping.json
+python -m lceda_sim_agent spice c1_ne5532_amp --all # sim_ac.cir + sim_tran.cir
+
+# 6) 测试（W1 + W2）
 python tests/test_w1.py
+python tests/test_w2.py
 ```
 
 说明：
@@ -88,9 +97,15 @@ lceda-sim-agent/
 │   ├── TASK.md               # 参赛任务书（立项基线 v1.0）
 │   ├── ACCEPTANCE.md         # 目标验收表 A1–A10
 │   └── PROGRESS.md           # 周报与进度记录
+├── models/
+│   ├── opamp.lib             # 行为级运放（NE5532/TL072/OP07：单极点+压摆+摆幅+失调）
+│   └── discrete.lib          # 通用二极管/三极管模型
 ├── src/lceda_sim_agent/
 │   ├── lceda.py              # lceda-pro CLI 桥接（open/invoke/close/ERC/网表/BOM）
-│   ├── cli.py                # 命令行：doctor / search / build / inspect
+│   ├── netlist.py            # Protel 2.0 网表解析 → 电路 IR；阻容值解析
+│   ├── models.py             # 器件 → SPICE 模型映射（LCSC/MPN/封装），未映射显式告警
+│   ├── spice.py              # 电路 IR → ngspice 网表（AC/TRAN，多单元运放处理）
+│   ├── cli.py                # 命令行：doctor / search / build / inspect / ir / map / spice
 │   └── js/                   # 注入编辑器执行的 JS 片段
 │       ├── create_project.js     # 新建 .eprj3 工程并打开原理图页
 │       ├── activate_schematic.js # 打开已有工程时激活原理图页
@@ -103,8 +118,9 @@ lceda-sim-agent/
 │       ├── export_bom.js         # 导出 BOM CSV
 │       ├── probe_search.js       # 器件库搜索（含冷启动重试）
 │       └── delete_project.js     # 删除工程（备用）
-├── cases/                    # 三个案例：case.json + 网表 + BOM + 构建记录 + 工程镜像
-├── tests/test_w1.py          # W1 冒烟测试
+├── cases/                    # 三个案例：case.json + 网表/BOM/IR/映射/SPICE + 工程镜像
+├── tests/test_w1.py          # W1 冒烟测试（案例产物、网络引脚、ERC、单元映射、CLI）
+├── tests/test_w2.py          # W2 测试（网表解析、模型映射、ngspice 网表生成、未映射告警）
 └── runs/                     # 运行产物（git 忽略）
 ```
 
@@ -121,11 +137,25 @@ lceda-sim-agent/
 
 > 为什么 ERC 有 1 条 `SHOWDANDLING` 警告：`IN` 是外部输入网络，原理图上只有 1 个引脚（运放同相端 / 输入电阻），属于单引脚网络的正常提示；后续在仿真 spec 中由激励源驱动。
 
-## 已知限制（W1 阶段）
+## W2 验证结果（2026-12-25，真实运行）
 
-- 目前只建了原理图（仿真对象），PCB 尚未同步；仿真、优化、回写复验在 W2–W5 实现；
-- 案例里的 NE5532 用行为级模型（W2 起接入 ngspice），不等同于厂商 SPICE 模型；
-- 器件来自立创商城库，具体料号见各案例 `bom.csv`（含 1% 电阻、C0G 电容）。
+| 项 | 结果 |
+|---|---|
+| 网表解析 | 3 个案例的 `netlist.net` 全部解析为 `circuit_ir.json`：C1 9 器件 / 9 网络、C2 8 器件 / 7 网络、C3 7 器件 / 7 网络；阻容值解析正确（10kΩ→10000、100nF→1e-7、15.8kΩ→15800、10nF→1e-8） |
+| 模型映射 | 全部器件映射成功（`unmapped: []`）：C1 = NE5532 双运放×1 + R×6 + C×2；C2 = NE5532×1 + R×3 + C×4；C3 = NE5532×1 + R×2 + C×4；C2/C3 的未用单元 B 记为 `skipped` 并在网表注释中说明 |
+| 未映射告警 | 构造未知器件 → `unmapped` 列表含该位号，`generate()` 抛 `SpiceError`，不会静默跳过（`tests/test_w2.py` 覆盖） |
+| ngspice 网表 | 生成 `sim_ac.cir`（`.ac dec 100 10 10Meg`）与 `sim_tran.cir`（`.tran 1u 3m`，`SIN(0 1 1k)`）；C1 双单元展开为 `XU1A`/`XU1B` 两个实例并共享 VCC/VEE |
+| ngspice 冒烟（AC） | C1：`\|V(OUT)\|` = 3.981 @1 kHz、3.979 @100 kHz、3.775 @1 MHz（与手算 4.0× 及前期设计一致）；C2：0.879 @20 kHz（峰在 20 kHz 附近，对应待优化基线）；C3：0.990 @100 Hz、0.504 @1 kHz（Q=0.5）、0.010 @10 kHz |
+| 测试 | `tests/test_w2.py` 12 项全过；`tests/test_w1.py` 7 项全过 |
+
+> 说明：C3 为单位增益等元件 Sallen-Key，Q=0.5，`-3 dB` 在 0.6436·f0 ≈ 648 Hz（不是 f0 本身），已在 `case.json` 的 targets 中写明。
+
+## 已知限制（W2 阶段）
+
+- 仿真只做到"生成 ngspice 网表 + 冒烟验证"，指标计算、门禁、优化、容差、回写复验在 W3–W5 实现；
+- 案例里的 NE5532 用行为级模型（GBW 10 MHz、SR 9 V/µs、Vos 0.5 mV、Rin 30 kΩ、Rout 30 Ω、摆幅裕量 1.5 V），不等同于厂商 SPICE 模型；
+- 器件来自立创商城库，具体料号见各案例 `bom.csv`（含 1% 电阻、C0G 电容）；
+- `sim_ac.cir` / `sim_tran.cir` 里的 `.include` 是生成时的绝对路径，换机器/换目录后需重新执行 `spice` 命令生成。
 
 ## 许可
 
