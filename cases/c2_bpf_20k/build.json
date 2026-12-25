@@ -1,0 +1,280 @@
+{
+  "case": "c2_bpf_20k",
+  "steps": {
+    "create": {
+      "project": "C2 二阶带通 20k",
+      "name": "c2_bpf_20k",
+      "uuid": "8fa08d3fab8f99d08c47fa1af27b46e463b390e1e715989e34e9a38ac8a7429a",
+      "board": "Board1",
+      "sch": "Schematic1",
+      "page": "P1",
+      "pcb": null,
+      "pcbUuid": null
+    },
+    "place": {
+      "count": 9,
+      "parts": [
+        {
+          "ref": "U1",
+          "lcsc": "C7426",
+          "name": "NE5532DR",
+          "unit": 1,
+          "sub": "NE5532DR.2",
+          "pins": [
+            {
+              "n": "1",
+              "name": "OUT1",
+              "x": 680,
+              "y": 520,
+              "rot": 0
+            },
+            {
+              "n": "2",
+              "name": "IN1-",
+              "x": 600,
+              "y": 530,
+              "rot": 180
+            },
+            {
+              "n": "3",
+              "name": "IN1+",
+              "x": 600,
+              "y": 510,
+              "rot": 180
+            },
+            {
+              "n": "8",
+              "name": "VCC+",
+              "x": 640,
+              "y": 550,
+              "rot": 90
+            },
+            {
+              "n": "4",
+              "name": "VCC-/GND",
+              "x": 640,
+              "y": 490,
+              "rot": 270
+            }
+          ]
+        },
+        {
+          "ref": "U1",
+          "lcsc": "C7426",
+          "name": "NE5532DR",
+          "unit": 2,
+          "sub": "NE5532DR.3",
+          "pins": [
+            {
+              "n": "5",
+              "name": "IN2+",
+              "x": 600,
+              "y": 350,
+              "rot": 180
+            },
+            {
+              "n": "6",
+              "name": "IN2-",
+              "x": 600,
+              "y": 370,
+              "rot": 180
+            },
+            {
+              "n": "7",
+              "name": "OUT2",
+              "x": 680,
+              "y": 360,
+              "rot": 0
+            }
+          ]
+        },
+        {
+          "ref": "R5",
+          "lcsc": "C5309890",
+          "name": "CR0603F80KP05",
+          "unit": 1,
+          "sub": "CR0603F80KP05.1",
+          "pins": [
+            {
+              "n": "2",
+              "name": "2",
+              "x": 500,
+              "y": 520,
+              "rot": 0
+            },
+            {
+              "n": "1",
+              "name": "1",
+              "x": 460,
+              "y": 520,
+              "rot": 180
+            }
+          ]
+        },
+        {
+          "ref": "R7",
+          "lcsc": "C365155",
+          "name": "HPCR0603F390RK9",
+          "unit": 1,
+          "sub": "HPCR0603F390RK9.1",
+          "pins": [
+            {
+              "n": "1",
+              "name": "1",
+              "x": 460,
+              "y": 450,
+              "rot": 180
+            },
+            {
+              "n": "2",
+              "name": "2",
+              "x": 500,
+              "y": 450,
+              "rot": 0
+            }
+          ]
+        },
+        {
+          "ref": "R6",
+          "lcsc": "C227605",
+          "name": "AC0603FR-07160KL",
+          "unit": 1,
+          "sub": "AC0603FR-07160KL.1",
+          "pins": [
+            {
+              "n": "2",
+              "name": "2",
+              "x": 500,
+              "y": 300,
+              "rot": 0
+            },
+            {
+              "n": "1",
+              "name": "1",
+              "x": 460,
+              "y": 300,
+              "rot": 180
+            }
+          ]
+        },
+        {
+          "ref": "C1",
+          "lcsc": "C6476431",
+          "name": "C1608C0G1H102G080AA",
+          "unit": 1,
+          "sub": "C1608C0G1H102G080AA.1",
+          "pins": [
+            {
+              "n": "1",
+              "name": "1",
+              "x": 760,
+              "y": 520,
+              "rot": 180
+            },
+            {
+              "n": "2",
+              "name": "2",
+              "x": 800,
+              "y": 520,
+              "rot": 0
+            }
+          ]
+        },
+        {
+          "ref": "C2",
+          "lcsc": "C6476431",
+          "name": "C1608C0G1H102G080AA",
+          "unit": 1,
+          "sub": "C1608C0G1H102G080AA.1",
+          "pins": [
+            {
+              "n": "1",
+              "name": "1",
+              "x": 760,
+              "y": 440,
+              "rot": 180
+            },
+            {
+              "n": "2",
+              "name": "2",
+              "x": 800,
+              "y": 440,
+              "rot": 0
+            }
+          ]
+        },
+        {
+          "ref": "C3",
+          "lcsc": "C14663",
+          "name": "CC0603KRX7R9BB104",
+          "unit": 1,
+          "sub": "CC0603KRX7R9BB104.1",
+          "pins": [
+            {
+              "n": "1",
+              "name": "1",
+              "x": 880,
+              "y": 360,
+              "rot": 180
+            },
+            {
+              "n": "2",
+              "name": "2",
+              "x": 920,
+              "y": 360,
+              "rot": 0
+            }
+          ]
+        },
+        {
+          "ref": "C4",
+          "lcsc": "C14663",
+          "name": "CC0603KRX7R9BB104",
+          "unit": 1,
+          "sub": "CC0603KRX7R9BB104.1",
+          "pins": [
+            {
+              "n": "1",
+              "name": "1",
+              "x": 880,
+              "y": 280,
+              "rot": 180
+            },
+            {
+              "n": "2",
+              "name": "2",
+              "x": 920,
+              "y": 280,
+              "rot": 0
+            }
+          ]
+        }
+      ]
+    },
+    "wire": {
+      "stubs": 19,
+      "labels": 19,
+      "errors": []
+    },
+    "nc": {
+      "marked": 3,
+      "skipped": []
+    },
+    "erc": {
+      "violations": 1,
+      "passed": false,
+      "detail": [
+        {
+          "rule": "SHOWDANDLING",
+          "type": "warn",
+          "message": "",
+          "ref": "",
+          "pin": ""
+        }
+      ]
+    }
+  },
+  "netlist_chars": 7517,
+  "bom_rows": 6,
+  "seconds": 33.1
+}

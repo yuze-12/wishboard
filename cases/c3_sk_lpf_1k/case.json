@@ -1,0 +1,34 @@
+{
+  "id": "c3_sk_lpf_1k",
+  "title": "C3 · Sallen-Key 二阶低通（fc≈1 kHz，单位增益，容差案例）",
+  "friendly": "C3 Sallen-Key 低通 1k",
+  "name": "c3_sk_lpf_1k",
+  "description": "Sallen-Key 2nd-order low-pass with NE5532 unity gain, R=15.8k, C=10nF (fc~1kHz); tolerance / Monte Carlo case",
+  "parts": [
+    {"ref": "U1", "lcsc": "C7426", "x": 640, "y": 520, "unit": 1},
+    {"ref": "U1", "lcsc": "C7426", "x": 640, "y": 360, "unit": 2},
+    {"ref": "R1", "lcsc": "C321733", "x": 480, "y": 520},
+    {"ref": "R2", "lcsc": "C321733", "x": 480, "y": 440},
+    {"ref": "C1", "lcsc": "C17428932", "x": 780, "y": 520},
+    {"ref": "C2", "lcsc": "C17428932", "x": 780, "y": 440},
+    {"ref": "C3", "lcsc": "C14663", "x": 900, "y": 360},
+    {"ref": "C4", "lcsc": "C14663", "x": 900, "y": 280}
+  ],
+  "nets": {
+    "U1": {"1": "OUT", "2": "OUT", "3": "N2", "4": "VEE", "8": "VCC"},
+    "R1": {"1": "IN", "2": "N1"},
+    "R2": {"1": "N1", "2": "N2"},
+    "C1": {"1": "N1", "2": "OUT"},
+    "C2": {"1": "N2", "2": "GND"},
+    "C3": {"1": "VCC", "2": "GND"},
+    "C4": {"1": "VEE", "2": "GND"}
+  },
+  "targets": {
+    "supply": "+/-12 V (VCC/VEE)",
+    "fc": "1 kHz (R=15.8k, C=10nF -> 1007 Hz) +/-5%",
+    "gain": "0 dB passband (unity)",
+    "Q": "0.5 (equal-component Sallen-Key)",
+    "tolerance": "R +/-1%, C +/-5% -> Monte Carlo yield target >= 90%"
+  },
+  "notes": "Sallen-Key unity-gain LPF: IN-R1-N1-R2-N2; N1-C1-OUT; N2-C2-GND; IN1+=N2; IN1-=OUT; OUT1=OUT. Unused unit2 (pins 5/6/7) NC."
+}

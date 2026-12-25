@@ -1,0 +1,39 @@
+{
+  "id": "c1_ne5532_amp",
+  "title": "C1 · NE5532 两级同相放大（信号放大与输出链路）",
+  "friendly": "C1 NE5532 两级放大",
+  "name": "c1_ne5532_amp",
+  "description": "NE5532 dual op-amp, two non-inverting stages (x2 each, total x4), +/-12V, 47R series output resistor, 10k load",
+  "parts": [
+    {"ref": "U1", "lcsc": "C7426", "x": 640, "y": 560, "unit": 1},
+    {"ref": "U1", "lcsc": "C7426", "x": 640, "y": 360, "unit": 2},
+    {"ref": "R1", "lcsc": "C25804", "x": 480, "y": 500},
+    {"ref": "R2", "lcsc": "C25804", "x": 480, "y": 430},
+    {"ref": "R3", "lcsc": "C25804", "x": 480, "y": 300},
+    {"ref": "R4", "lcsc": "C25804", "x": 480, "y": 230},
+    {"ref": "R5", "lcsc": "C471823", "x": 780, "y": 500},
+    {"ref": "R6", "lcsc": "C25804", "x": 780, "y": 430},
+    {"ref": "C1", "lcsc": "C14663", "x": 900, "y": 560},
+    {"ref": "C2", "lcsc": "C14663", "x": 900, "y": 480}
+  ],
+  "nets": {
+    "U1": {"1": "O1", "2": "A1", "3": "IN", "4": "VEE", "5": "O1", "6": "A2", "7": "O2", "8": "VCC"},
+    "R1": {"1": "A1", "2": "O1"},
+    "R2": {"1": "GND", "2": "A1"},
+    "R3": {"1": "A2", "2": "O2"},
+    "R4": {"1": "GND", "2": "A2"},
+    "R5": {"1": "O2", "2": "OUT"},
+    "R6": {"1": "OUT", "2": "GND"},
+    "C1": {"1": "VCC", "2": "GND"},
+    "C2": {"1": "VEE", "2": "GND"}
+  },
+  "targets": {
+    "supply": "+/-12 V (VCC/VEE)",
+    "gain": "4.0 V/V +/-5% at 1 kHz (two x2 non-inverting stages)",
+    "bandwidth": "-3 dB >= 200 kHz",
+    "output": "input 1 V peak -> output 4 V peak +/-5%, no clipping",
+    "offset": "|Vout_dc| <= 50 mV",
+    "output_network": "R5 47R series isolation, R6 10k load"
+  },
+  "notes": "NE5532DR (C7426): unit1 pins 1/2/3/8/4, unit2 pins 5/6/7. R1=R3=10k feedback, R2=R4=10k to GND."
+}

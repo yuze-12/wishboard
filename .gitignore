@@ -1,0 +1,16 @@
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# run artifacts (keep only .gitkeep)
+runs/*
+!runs/.gitkeep
+
+# editor / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

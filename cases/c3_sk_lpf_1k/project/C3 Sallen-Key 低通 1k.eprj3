@@ -1,0 +1,96 @@
+{
+  "name": "C3 Sallen-Key 低通 1k",
+  "owner_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "creator_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "created_at": "2026-12-25 18:41:19",
+  "updated_at": "2026-12-25 18:41:19",
+  "modifier_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "content": "Sallen-Key 2nd-order low-pass with NE5532 unity gain, R=15.8k, C=10nF (fc~1kHz); tolerance / Monte Carlo case",
+  "archive": false,
+  "cbb_project": 0,
+  "thumb": "",
+  "ticket": 1,
+  "g_ticket": 1,
+  "boards": [],
+  "block_symbol_attrs_groups": {},
+  "default_sheet": "f29c3c1e89ad3d92",
+  "branch_uuid": "",
+  "pcb_count": 0,
+  "format": "folder",
+  "profile": {
+    "boards": {
+      "a9d7defd7fc29bc4": {
+        "uuid": "a9d7defd7fc29bc4",
+        "title": "Board1",
+        "zIndex": 1
+      }
+    },
+    "schematics": {
+      "445c2deb2ed66745": {
+        "uuid": "445c2deb2ed66745",
+        "name": "Schematic1",
+        "board": "a9d7defd7fc29bc4",
+        "source": "",
+        "version": "1798195299865",
+        "updateTime": 1798195299865
+      }
+    },
+    "sheets": {
+      "1e96923e89883ef5": {
+        "uuid": "1e96923e89883ef5",
+        "title": "P1",
+        "schematic_uuid": "445c2deb2ed66745",
+        "zIndex": 1,
+        "source": "",
+        "version": "1798195299865",
+        "updateTime": 1798195299865
+      }
+    },
+    "pcbs": {
+      "4645ae1afce92f7d": {
+        "uuid": "4645ae1afce92f7d",
+        "title": "PCB1",
+        "board": "a9d7defd7fc29bc4",
+        "parent_uuid": "",
+        "source": "",
+        "version": "1798195282507",
+        "updateTime": 1798195282507
+      }
+    },
+    "panels": {
+      "429c1abfb68e60d1": {
+        "uuid": "429c1abfb68e60d1",
+        "title": "Panel1",
+        "zIndex": null
+      }
+    },
+    "blockSymbols": {},
+    "owner": {
+      "uuid": "0819f05c4eef4c71ace90d822a990e87"
+    },
+    "simSchematics": {},
+    "simulations": {}
+  },
+  "config": {
+    "defaultSheet": "f29c3c1e89ad3d92",
+    "settings": {
+      "UNIVERSAL": {
+        "dataType": "UNIVERSAL",
+        "data": {
+          "allowLibRename": true,
+          "defaultNetName": true,
+          "wireMultipleNet": true,
+          "netFlagCrossLayerConnection": true,
+          "netLabelCrossPageConnection": true,
+          "busGenerateNetClass": true,
+          "relevanceDisplayRow": "SINGLE",
+          "relevanceBelongSchPage": "NAME",
+          "relevanceLocation": "ZONE",
+          "multipartCrossLayer": true,
+          "nonElectronicAddIntoBom": false,
+          "nonElectronicUpdatePcb": false
+        }
+      }
+    }
+  }
+}

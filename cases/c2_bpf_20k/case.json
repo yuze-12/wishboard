@@ -1,0 +1,37 @@
+{
+  "id": "c2_bpf_20k",
+  "title": "C2 · 二阶 MFB 有源带通（f0=20 kHz, Q≈10）",
+  "friendly": "C2 二阶带通 20k",
+  "name": "c2_bpf_20k",
+  "description": "Multiple-feedback band-pass with NE5532, nominal f0=20kHz, Q=10, gain~1; optimization target for E96 values",
+  "parts": [
+    {"ref": "U1", "lcsc": "C7426", "x": 640, "y": 520, "unit": 1},
+    {"ref": "U1", "lcsc": "C7426", "x": 640, "y": 360, "unit": 2},
+    {"ref": "R5", "lcsc": "C5309890", "x": 480, "y": 520},
+    {"ref": "R7", "lcsc": "C365155", "x": 480, "y": 450},
+    {"ref": "R6", "lcsc": "C227605", "x": 480, "y": 300},
+    {"ref": "C1", "lcsc": "C6476431", "x": 780, "y": 520},
+    {"ref": "C2", "lcsc": "C6476431", "x": 780, "y": 440},
+    {"ref": "C3", "lcsc": "C14663", "x": 900, "y": 360},
+    {"ref": "C4", "lcsc": "C14663", "x": 900, "y": 280}
+  ],
+  "nets": {
+    "U1": {"1": "OUT", "2": "INV", "3": "GND", "4": "VEE", "8": "VCC"},
+    "R5": {"1": "IN", "2": "A"},
+    "R7": {"1": "A", "2": "GND"},
+    "C1": {"1": "A", "2": "INV"},
+    "C2": {"1": "A", "2": "OUT"},
+    "R6": {"1": "INV", "2": "OUT"},
+    "C3": {"1": "VCC", "2": "GND"},
+    "C4": {"1": "VEE", "2": "GND"}
+  },
+  "targets": {
+    "supply": "+/-12 V (VCC/VEE)",
+    "f0": "20 kHz +/-1% (optimized)",
+    "Q": "10 +/-5%",
+    "gain": "in-band gain ~1.0 +/-2%",
+    "values": "E96 standard resistors; C1=C2=1 nF C0G",
+    "formulas": "f0=1/(2*pi*C*sqrt(R6*R7)); Q=0.5*sqrt(R6/R7); |Gain|=R6/(2*R5)"
+  },
+  "notes": "MFB band-pass: IN-R5-A; A-R7-GND; A-C1-INV; A-C2-OUT; INV-R6-OUT; IN1+ grounded. Unused unit2 (pins 5/6/7) NC. Initial values: R5=80k, R7=390, R6=160k, C1=C2=1nF (f0~20.2kHz, Q~10.1, gain~0.995)."
+}
