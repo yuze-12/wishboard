@@ -1,0 +1,13 @@
+{
+  "case": "c2_bpf_20k",
+  "spec": "spec.json",
+  "analyses": ["ac"],
+  "params": {
+    "R5": {"init": 80000, "min": 50000, "max": 120000, "step": 2000, "min_step": 25, "e96": true},
+    "R7": {"init": 390, "min": 300, "max": 500, "step": 4, "min_step": 0.1, "e96": true},
+    "R6": {"init": 160000, "min": 120000, "max": 220000, "step": 2000, "min_step": 25, "e96": true}
+  },
+  "objective": "abs(f0 - 20000)/20000 + abs(q - 10)/10 + abs(gain_20k - 1.0)/1.0",
+  "constraints": [],
+  "max_iter": 150
+}

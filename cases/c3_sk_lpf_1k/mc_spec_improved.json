@@ -1,0 +1,20 @@
+{
+  "case": "c3_sk_lpf_1k",
+  "name": "c3_sk_lpf_1k_mc_improved",
+  "spec": "spec.json",
+  "analyses": ["ac"],
+  "params": {
+    "R1": {"tol": 0.01},
+    "R2": {"tol": 0.01},
+    "C1": {"tol": 0.02},
+    "C2": {"tol": 0.02}
+  },
+  "n": 60,
+  "seed": 7,
+  "dist": "uniform",
+  "constraints": [
+    "fc_3db >= 615 and fc_3db <= 680",
+    "gain_100 >= 0.95 and gain_100 <= 1.05"
+  ],
+  "note": "Re-verification after root-cause fix: replace +/-5% caps with +/-2% C0G (e.g. C6476431 class) -> expect yield >= 90%."
+}

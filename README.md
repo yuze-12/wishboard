@@ -5,7 +5,7 @@
 
 **参赛话题：`#嘉立创EDA AI生态热身赛`** ｜ 赛道：**AI Agent 赛道** ｜ 周期：2026-12-25 ~ 2027-02-12
 
-> 当前状态：**W3 完成（2026-12-25）** —— W1 立项/仓库/`lceda-pro` 桥接/3 个 `.eprj3` 案例工程；W2 网表解析 → 电路 IR → 模型映射 → ngspice 网表；W3 ngspice 批处理运行 + 指标函数 + 约束门禁（C1 五项约束全过）。
+> 当前状态：**W4 完成（2026-12-25）** —— W1 桥接/3 个 `.eprj3` 案例；W2 网表→IR→模型→ngspice；W3 仿真+指标+约束门禁（C1 5/5）；W4 优化（C2 → R5=75k/R7=357/R6=169k，f0 +0.46%、Q −0.15%、增益 −0.24%）+ 容差蒙特卡洛（C3 基线 86.67% → 根因 C2 → ±2% C0G 复验 100%）。
 > 进度与周报见 [`docs/PROGRESS.md`](docs/PROGRESS.md)，目标验收表见 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)，完整任务书见 [`docs/TASK.md`](docs/TASK.md)。
 
 ## 它解决什么问题
@@ -42,8 +42,10 @@
 - `circuit_ir.json`：网表解析后的电路 IR（器件、位号、参数值、引脚→网络）；
 - `mapping.json`：器件 → SPICE 模型映射结果（含未映射告警与说明）；
 - `sim_ac.cir` / `sim_tran.cir`：生成的 ngspice 网表（AC 扫频 / TRAN 瞬态）；
-- `spec.json`：验证目标（测量项 + 约束表达式）；
+- `spec.json`：验证目标（测量项 + 约束表达式，可选 `ac_cmd` 覆盖扫频命令）；
 - `metrics.json`：最近一次 `sim` 的结果（指标、约束判定、运行信息）；
+- `opt_spec.json` / `opt.json`：C2 的优化配置与结果（E96 值、连续最优、轨迹、约束判定）；
+- `mc_spec.json` / `mc.json` / `mc.md`：C3 的容差蒙特卡洛配置与结果（达标率、统计、最敏感器件）；`mc_spec_improved.json` / `mc_improved.*` 为根因改进后的复验；
 - `project/`：工程镜像（`.eprj3` 及 `sch/`、`pcb/`、`panel/`），可直接用嘉立创EDA 专业版打开。
 
 ## 快速开始
@@ -51,7 +53,7 @@
 **环境要求**（Windows 10/11）：
 
 - 嘉立创EDA 专业版桌面客户端（内置 `lceda-pro` CLI，本机实测 **JLCEDA Pro 4.1.140**）；
-- Python 3.10+（W1–W2 仅标准库；W3 起需要 `numpy`：`pip install numpy`）；
+- Python 3.10+（W1–W2 仅标准库；W3 起需要 `numpy`；W4 优化器优先用 `scipy` 的 Nelder-Mead，没有 scipy 时自动退回模式搜索）：`pip install numpy scipy`；
 - ngspice（W3 仿真需要）：把路径写入环境变量 `NGSPICE`，或在本目录建 `config.local.json`：
   `{"ngspice": "C:/path/to/ngspice.exe"}`（该文件已 git 忽略）。
 
@@ -83,10 +85,16 @@ python -m lceda_sim_agent sim c1_ne5532_amp
 python -m lceda_sim_agent sim c2_bpf_20k
 python -m lceda_sim_agent sim c3_sk_lpf_1k
 
-# 7) 测试（W1 + W2 + W3）
+# 7) W4：优化（C2，E96 标准值）与容差蒙特卡洛（C3）
+python -m lceda_sim_agent optimize c2_bpf_20k        # cases/c2_bpf_20k/opt.json
+python -m lceda_sim_agent montecarlo c3_sk_lpf_1k    # cases/c3_sk_lpf_1k/mc.json + mc.md
+python -m lceda_sim_agent montecarlo c3_sk_lpf_1k --spec cases/c3_sk_lpf_1k/mc_spec_improved.json --no-save
+
+# 8) 测试（W1 + W2 + W3 + W4）
 python tests/test_w1.py
 python tests/test_w2.py
 python tests/test_w3.py
+python tests/test_w4.py
 ```
 
 说明：
@@ -116,7 +124,11 @@ lceda-sim-agent/
 │   ├── spice.py              # 电路 IR → ngspice 网表（AC/TRAN，多单元运放处理，wrdata 控制块）
 │   ├── runner.py             # ngspice 批处理运行（隐藏窗口）、wrdata CSV 解析
 │   ├── measure.py            # 指标函数（增益/dB/带宽/f0/Q/失调/峰峰值/削顶…）
-│   ├── cli.py                # 命令行：doctor / search / build / inspect / ir / map / spice / sim
+│   ├── engine.py             # 评估封装：按位号覆盖参数值 → 临时目录跑 ngspice → 指标
+│   ├── optimize.py           # 优化器：Nelder-Mead/模式搜索 + E96 网格搜索；opt.json
+│   ├── mc.py                 # 容差蒙特卡洛 + 单因素敏感度；mc.json / mc.md
+│   ├── util.py               # 小工具（JSON 写出、时间戳）
+│   ├── cli.py                # 命令行：doctor/search/build/inspect/ir/map/spice/sim/optimize/montecarlo
 │   └── js/                   # 注入编辑器执行的 JS 片段
 │       ├── create_project.js     # 新建 .eprj3 工程并打开原理图页
 │       ├── activate_schematic.js # 打开已有工程时激活原理图页
@@ -129,10 +141,11 @@ lceda-sim-agent/
 │       ├── export_bom.js         # 导出 BOM CSV
 │       ├── probe_search.js       # 器件库搜索（含冷启动重试）
 │       └── delete_project.js     # 删除工程（备用）
-├── cases/                    # 三个案例：case.json + 网表/BOM/IR/映射/SPICE + spec/metrics + 工程镜像
+├── cases/                    # 三个案例：case.json + 网表/BOM/IR/映射/SPICE + spec/metrics/opt/mc + 工程镜像
 ├── tests/test_w1.py          # W1 冒烟测试（案例产物、网络引脚、ERC、单元映射、CLI）
 ├── tests/test_w2.py          # W2 测试（网表解析、模型映射、ngspice 网表生成、未映射告警）
 ├── tests/test_w3.py          # W3 测试（指标函数合成用例、三案例真实仿真、约束判定）
+├── tests/test_w4.py          # W4 测试（E96 工具、参数覆盖、C2 优化结果、C3 蒙特卡洛结果、实时小样本 MC）
 └── runs/                     # 运行产物（git 忽略）
 ```
 
@@ -169,20 +182,49 @@ lceda-sim-agent/
 | 案例 | 指标（实测） | 约束判定 |
 |---|---|---|
 | **C1** `c1_ne5532_amp` | `gain_1k` = 3.981（12.00 dB）、`bw3db` = 2.69 MHz、`vout_pp` = 7.963 V、`vout_offset` = −3.49 mV、`vout_clip` = 0 | **5/5 通过**（增益 3.8–4.2、带宽 ≥200 kHz、输出 7.6–8.4 V、失调 ≤50 mV、无削顶） |
-| **C2** `c2_bpf_20k`（基线） | `f0` = 19952.6 Hz、`q` = 10.85、`peak_gain` = 0.891、`gain_20k` = 0.874、`gain_2k` = 0.00985、`gain_200k` = 0.00964 | **1/3 通过**：`f0` 通过；`q`（10.85 > 10.5）与 `gain_20k`（0.874 < 0.98）未过 → W4 优化目标 |
+| **C2** `c2_bpf_20k`（基线） | `f0` = 19793.2 Hz、`q` = 9.437、`peak_gain` = 0.902、`gain_20k` = 0.884、`gain_2k` = 0.00985、`gain_200k` = 0.00964 | **0/3 通过**（f0 < 19.8 kHz、q < 9.5、gain_20k < 0.98）→ W4 优化目标 |
 | **C3** `c3_sk_lpf_1k` | `fc_3db` = 648.4 Hz、`gain_100` = 0.990、`gain_1k` = 0.504、`gain_10k` = 0.0100 | **2/2 通过**（fc 615–680 Hz、通带 0.95–1.05） |
+
+> C2 用 `ac_cmd = "ac dec 2000 1000 200000"` 精细扫频（默认 100 点/十倍频在 Q≈10 的窄带通上会把 `f0`/`Q` 量化到扫频栅格，初测得到 19952.6 Hz / 10.85 的栅格伪值）；C1/C3 用默认扫频。
 
 - 每次运行在 `runs/sim/<case>_<ts>/` 留证：`netlist.cir`、`ngspice.log`、`ac.csv`、`tran.csv`、`metrics.json`；基线结果同步到 `cases/<id>/metrics.json`。
 - 指标函数单元测试：用合成低通/正弦验证 `gain_at`、`db_at`、`fc_3db`、`pp`、`mean`、`clip_frac` 的数值正确性。
 - 测试：`tests/test_w3.py` 7 项全过；`test_w1.py` 7 项、`test_w2.py` 12 项全过。
 
-## 已知限制（W3 阶段）
+## W4 验证结果（2026-12-25，真实运行）
 
-- 优化、容差蒙特卡洛、回写复验、门禁回滚在 W4–W5 实现；
+**C2 优化**（`optimize c2_bpf_20k`：Nelder-Mead 连续寻优 → E96 吸附 + E96 网格坐标细化；目标 `|f0−20k|/20k + |Q−10|/10 + |gain_20k−1|`）：
+
+| 项 | 基线 | 优化后（E96 值） |
+|---|---|---|
+| R5 / R7 / R6 | 80 kΩ / 390 Ω / 160 kΩ | **75 kΩ / 357 Ω / 169 kΩ** |
+| `f0` | 19793.2 Hz（−1.03%） | **20091.7 Hz（+0.46%）** |
+| `Q` | 9.437（−5.6%） | **9.985（−0.15%）** |
+| `gain_20k` | 0.884（−11.6%） | **0.9976（−0.24%）** |
+| `peak_gain` / `bw3db` | 0.902 / 2097 Hz | **1.0009 / 2012 Hz** |
+| 目标函数 / 约束 | 0.183 / 0/3 | **0.00848 / 3/3 通过** |
+
+连续最优为 R5=75328.5、R7=360.604、R6=169736（目标 0.00381）；最终采用 E96 标准值，目标 0.00848，评估 225 次（约 41 s）。`opt.json` 记录 `best_params`、`continuous_best`、`spec_constraints`、轨迹。
+
+**C3 容差蒙特卡洛**（`montecarlo c3_sk_lpf_1k`：R ±1%、C ±5%，60 样本，种子 7，均匀分布）：
+
+| 项 | 结果 |
+|---|---|
+| 基线达标率 | **86.67%（52/60）**，未达 90% 目标；8 个失败样本 `fc_3db` 681–689 Hz（偏高） |
+| `fc_3db` 统计 | 均值 647.9 Hz、σ 23.3 Hz、p05 617.3、p95 686.0、min 612.5、max 689.2 |
+| 最敏感器件（`fc_3db`） | **`C2`（−1.21）**、`R2`（−0.50）、`R1`（−0.50）→ 根因是 ±5% 电容，尤其 C2 |
+| 根因改进复验 | 把 C1/C2 换成 **±2% C0G**（`mc_spec_improved.json`）→ 同 60 样本 **达标率 100%（60/60）** |
+
+- 产物：`cases/c3_sk_lpf_1k/mc.json`、`mc.md`（基线）、`mc_improved.json`、`mc_improved.md`（复验）；`runs/mc/<case>_<ts>/` 留原始结果。
+- 测试：`tests/test_w4.py` 7 项全过；`test_w1.py` 7 项、`test_w2.py` 12 项、`test_w3.py` 7 项全过。
+
+## 已知限制（W4 阶段）
+
+- 回写（经 `lceda-pro` 把优化值写回 `.eprj3`）、复验、门禁回滚在 W5 实现；
 - 案例里的 NE5532 用行为级模型（GBW 10 MHz、SR 9 V/µs、Vos 0.5 mV、Rin 30 kΩ、Rout 30 Ω、摆幅裕量 1.5 V），不等同于厂商 SPICE 模型；
-- 器件来自立创商城库，具体料号见各案例 `bom.csv`（含 1% 电阻、C0G 电容）；
+- 器件来自立创商城库，具体料号见各案例 `bom.csv`（含 1% 电阻、C0G 电容）；C3 复验用的 ±2% C0G 为建议规格（库里 C6476431 为 ±2% 1 nF，C3 现用 C17428932 为 ±5% 10 nF，采购时需换 ±2% 10 nF 或按实测容差）；
 - `sim_ac.cir` / `sim_tran.cir` 里的 `.include` 是生成时的绝对路径，换机器/换目录后需重新执行 `spice` / `sim` 生成；
-- W3 起依赖 `numpy`（指标计算与 CSV 解析）。
+- W3 起依赖 `numpy`；W4 优化器优先用 `scipy`（缺失时退回模式搜索，结果会差一些）。
 
 ## 许可
 

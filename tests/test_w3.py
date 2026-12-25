@@ -125,7 +125,8 @@ class TestCommittedMetrics(unittest.TestCase):
         with open(os.path.join(ROOT, "cases", "c2_bpf_20k", "metrics.json"), encoding="utf-8") as f:
             d = json.load(f)
         failed = [c["expr"] for c in d["constraints"] if not c["passed"]]
-        self.assertEqual(len(failed), 2)
+        self.assertEqual(len(failed), 3)
+        self.assertTrue(any("f0 >=" in e for e in failed))
         self.assertTrue(any("q >=" in e for e in failed))
         self.assertTrue(any("gain_20k" in e for e in failed))
 

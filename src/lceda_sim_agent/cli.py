@@ -216,7 +216,8 @@ def cmd_sim(args):
         vecs = sorted({f"v({str(v.get('vector') or 'out').lower()})" for v in measures.values() if v.get("analysis") == a})
         if not vecs:
             vecs = ["v(out)"]
-        deck = generate_deck(ir, m, a, f"{a}.csv", vecs, lib_paths=lib_paths(), title=args.case)
+        deck = generate_deck(ir, m, a, f"{a}.csv", vecs, lib_paths=lib_paths(), title=args.case,
+                             cmd=(spec.get("ac_cmd") if a == "ac" else None))
         res = run_deck(deck, run_dir, timeout=args.timeout)
         run_info[a] = {k: v for k, v in res.items() if k != "log_tail"}
         if not res.get("ok"):
@@ -248,6 +249,26 @@ def cmd_sim(args):
               json.dumps(result, ensure_ascii=False, indent=2))
     print(json.dumps({"case": args.case, "run_dir": run_dir, "analyses": run_info, "metrics": metrics,
                       "constraints": cons, "passed": passed}, ensure_ascii=False, indent=2))
+
+
+def cmd_optimize(args):
+    from .optimize import run_optimize
+    res = run_optimize(args.case, CASES_DIR, RUNS_DIR, spec_path=args.spec, max_iter=args.max_iter,
+                       log=(lambda *a, **k: None) if args.json else print, save=not args.no_save)
+    if args.json:
+        keys = ("case", "dir", "base_params", "best_params", "best_metrics", "objective", "violation",
+                "feasible", "spec_passed", "spec_constraints", "e96", "evaluations", "iterations", "seconds")
+        print(json.dumps({k: res.get(k) for k in keys}, ensure_ascii=False, indent=2))
+
+
+def cmd_montecarlo(args):
+    from .mc import run_mc
+    res = run_mc(args.case, CASES_DIR, RUNS_DIR, spec_path=args.spec, n=args.n, seed=args.seed,
+                 log=(lambda *a, **k: None) if args.json else print, save=not args.no_save)
+    if args.json:
+        keys = ("case", "dir", "n", "seed", "dist", "passed", "failed", "yield_pct", "stats",
+                "most_sensitive", "report", "seconds")
+        print(json.dumps({k: res.get(k) for k in keys}, ensure_ascii=False, indent=2))
 
 
 def main(argv=None):
@@ -291,6 +312,23 @@ def main(argv=None):
     sp.add_argument("--timeout", type=float, default=180)
     sp.add_argument("--no-save", action="store_true", help="do not overwrite cases/<id>/metrics.json")
     sp.set_defaults(fn=cmd_sim)
+
+    sp = sub.add_parser("optimize", help="pattern-search optimisation with E96 snapping (cases/<id>/opt_spec.json)")
+    sp.add_argument("case")
+    sp.add_argument("--spec", default=None, help="path to opt_spec.json (default cases/<id>/opt_spec.json)")
+    sp.add_argument("--max-iter", type=int, default=None)
+    sp.add_argument("--json", action="store_true")
+    sp.add_argument("--no-save", action="store_true", help="do not overwrite cases/<id>/opt.json")
+    sp.set_defaults(fn=cmd_optimize)
+
+    sp = sub.add_parser("montecarlo", help="tolerance Monte Carlo + sensitivity (cases/<id>/mc_spec.json)")
+    sp.add_argument("case")
+    sp.add_argument("--spec", default=None, help="path to mc_spec.json (default cases/<id>/mc_spec.json)")
+    sp.add_argument("--n", type=int, default=None)
+    sp.add_argument("--seed", type=int, default=None)
+    sp.add_argument("--json", action="store_true")
+    sp.add_argument("--no-save", action="store_true", help="do not overwrite cases/<id>/mc.json")
+    sp.set_defaults(fn=cmd_montecarlo)
 
     args = p.parse_args(argv)
     try:

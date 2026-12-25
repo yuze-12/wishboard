@@ -1,6 +1,7 @@
 {
   "case": "c2_bpf_20k",
   "analyses": ["ac"],
+  "ac_cmd": "ac dec 2000 1000 200000",
   "measures": {
     "f0": {"analysis": "ac", "vector": "out", "fn": "peak_freq", "band": [2000, 200000]},
     "peak_gain": {"analysis": "ac", "vector": "out", "fn": "peak_gain", "band": [2000, 200000]},
