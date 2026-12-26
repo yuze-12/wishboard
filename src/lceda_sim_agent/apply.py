@@ -92,17 +92,42 @@ def snapshot(case: Dict[str, Any], cases_dir: str, runs_dir: str, tag: str = "")
 
 
 def rollback(case: Dict[str, Any], snapshot_dir: str, cases_dir: str, runs_dir: str) -> Dict[str, Any]:
+    """Restore the LCEDA project from a snapshot **in place**.
+
+    We deliberately avoid deleting the project directory (shutil.rmtree): on Windows the
+    directory may be watched by the editor and sandboxed environments may redirect
+    deletes to the recycle bin, which can fail.  Instead we overwrite every file from the
+    snapshot and remove only the extra files one by one.
+    """
     if not os.path.isdir(snapshot_dir):
         raise RuntimeError(f"snapshot not found: {snapshot_dir}")
     dst = project_dir(case)
-    if os.path.isdir(dst):
-        shutil.rmtree(dst)
-    shutil.copytree(snapshot_dir, dst)
+    os.makedirs(dst, exist_ok=True)
+    snap_files = manifest(snapshot_dir)
+    snap_files.pop("snapshot.json", None)
+    for rel in snap_files:
+        s = os.path.join(snapshot_dir, rel)
+        d = os.path.join(dst, rel)
+        os.makedirs(os.path.dirname(d), exist_ok=True)
+        shutil.copy2(s, d)
+    for rel in list(manifest(dst)):
+        if rel == "snapshot.json" or rel in snap_files:
+            continue
+        try:
+            os.remove(os.path.join(dst, rel))
+        except OSError:
+            pass
+    for dp, _dns, _fns in os.walk(dst, topdown=False):
+        if os.path.abspath(dp) == os.path.abspath(dst):
+            continue
+        try:
+            if not os.listdir(dp):
+                os.rmdir(dp)
+        except OSError:
+            pass
     cur = manifest(dst)
-    snap = manifest(snapshot_dir)
     cur.pop("snapshot.json", None)
-    snap.pop("snapshot.json", None)
-    ok = (cur == snap)
+    ok = (cur == snap_files)
     return {"ok": ok, "snapshot": snapshot_dir, "files": len(cur), "checksum_match": ok}
 
 

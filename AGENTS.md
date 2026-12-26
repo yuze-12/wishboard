@@ -1,0 +1,94 @@
+# AGENTS.md — lceda-sim-agent 给 AI 的使用契约
+
+> 你是被用户通过对话驱动的 AI。本文件告诉你这个仓库能做什么、怎么调、必须遵守什么。
+> 工具入口：MCP 服务 `mcp_server.py`（14 个工具，见 §3）；没有 MCP 时直接跑 §2 的命令行，输出都是 JSON。
+> 完整背景见 `README.md`、`docs/TASK.md`；验收状态见 `docs/ACCEPTANCE.md`。
+
+## 0. 一句话
+
+给嘉立创EDA 专业版（`.eprj3`）工程做 **SPICE 仿真验证 → 约束门禁 → 参数优化（E96）→ 容差蒙特卡洛 → 回写原理图 → 重导网表复验 → 失败回滚**。
+
+## 1. 三条铁律
+
+1. **改工程前必须得到用户明确同意。** 流程里 `apply` 步骤带 `approve: true`，`sim_flow_run` 会停在 `waiting_approval`。此时先把“将回写哪些位号、从什么值改成什么值、复验判据是什么”告诉用户，用户同意后才 `sim_flow_resume(run_id)`。除非用户明确说“不用问我”。
+2. **门禁失败如实报告，不得绕过、不得把 `blocked` 说成 `ok`。** 门禁失败时说明是哪条约束、实际值 vs 目标值、是否已自动回滚（`rolled_back_to`）。
+3. **不臆造数字。** 所有指标、通过与否、文件路径都来自工具返回；工具失败就报错误原文。
+
+## 2. 环境与命令行
+
+```bash
+cd "C:/Users/yuze/WorkBuddy AI/2026-12-19-22-33-02/lceda-sim-agent"
+export PYTHONPATH=src
+"E:/python/python.exe" -m lceda_sim_agent <cmd> ...
+```
+
+- Python：`E:/python/python.exe`（numpy / scipy / PyYAML 已装）。
+- ngspice：路径在 `config.local.json`（或环境变量 `NGSPICE`）。**纯仿真/优化/容差不需要 lceda-pro。**
+- 嘉立创EDA 专业版：`E:/LCEDA-Pro/lceda-pro.exe`（4.1.140），仅 `build / inspect / search / apply / verify / flow` 需要；headless 运行、不弹窗；同一时刻只开一个 session，脚本结束即关。
+- 子命令：`doctor`、`search`、`build`、`inspect`、`ir`、`map`、`spice`、`sim`、`optimize`、`montecarlo`、`flow`（`list|run|status|resume`）。
+- 永远不要直接读写 `~/Documents/LCEDA-Pro/projects/**` 或 `.eprj3` 磁盘文件；只走 `lceda-pro` API（`lceda.py` 已封装）。
+
+## 3. MCP 工具（`mcp_server.py`，14 个）
+
+| 工具 | 作用 | 关键参数 | 返回 |
+|---|---|---|---|
+| `sim_guide` | 对话手册：案例、流程、说法配方、规则 | 无 | 结构化 JSON（先读它） |
+| `list_cases` | 列出 3 个案例及状态 | 无 | 每个案例的标题、约束、`metrics.passed`、`opt/mc/verify` 摘要 |
+| `case_info` | 读单个案例的完整信息 | `case` | `case.json`、`spec.json`、`metrics`、`opt/mc/verify` 摘要、相关流程 |
+| `sim_run` | 跑 AC/TRAN 仿真 + 指标 + 约束门禁 | `case`, `analyses`(如 `"ac"`/`"ac,tran"`), `save`(默认 false=不覆盖基线) | 指标、逐条约束、`passed`、`run_dir` |
+| `sim_optimize` | 优化（Nelder-Mead + E96 网格） | `case`, `spec`(默认 `opt_spec.json`), `max_iter`, `save` | `best_params`、`best_metrics`、`objective`、`spec_passed`、`e96`、`dir` |
+| `sim_montecarlo` | 容差蒙特卡洛 + 敏感度 | `case`, `spec`, `n`, `seed`, `save` | `yield_pct`、`passed/failed`、`stats`、`most_sensitive`、`report` |
+| `sim_flow_list` | 列出流程 | 无 | 流程名、标题、案例、步骤 |
+| `sim_flow_run` | 运行流程 | `flow`, `dry_run`, `auto_approve` | 状态、每步结果、`pending`（待审批）、`gate_failures`、`rolled_back_to` |
+| `sim_flow_status` | 查流程状态 | `run_id` | 同上 |
+| `sim_flow_resume` | 批准待审批步骤并继续 | `run_id`, `auto_approve` | 续跑后的状态与结果 |
+| `lceda_doctor` | 检查 lceda-pro 与桥接 | 无 | 版本、`connected`、`versionMatch` |
+| `lceda_search` | 搜立创商城器件 | `queries`(列表), `limit` | 每个词的 `lcsc/name/footprint/description` |
+| `lceda_build` | 按 `case.json` 新建/重建 `.eprj3` 并导出网表/BOM | `case`, `rebuild` | 放置数、连线数、ERC、网表字符数、BOM 行数 |
+| `lceda_inspect` | 打开已有工程做 ERC + 导出网表 | `case` | ERC 计数、网表长度 |
+
+> `save` 默认 false：`sim_run / sim_optimize / sim_montecarlo` 不会覆盖 `cases/<id>/` 下已提交的基线产物（`metrics.json / opt.json / mc.json`），结果仍在 `runs/**` 和返回值里。用户明确要求“更新基线”时才传 `save=true`。
+
+## 4. 案例与产物
+
+| 案例 | 内容 | 基线仿真 | 闭环结果 |
+|---|---|---|---|
+| `c1_ne5532_amp` | NE5532 两级同相 4× 放大（±12 V，47 Ω+10 kΩ 输出） | 5/5 通过：增益 3.981、带宽 2.69 MHz、Vpp 7.963 V、失调 −3.49 mV、无削顶 | — |
+| `c2_bpf_20k` | NE5532 MFB 二阶带通 20 kHz | 0/3：f0 19793.2 Hz、Q 9.437、gain_20k 0.884 | 优化 R5/R7/R6 = 75k/357/169k → f0 20091.7 Hz、Q 9.985、gain_20k 0.9976；回写后复验偏差 0 |
+| `c3_sk_lpf_1k` | NE5532 Sallen-Key 低通 1 kHz | 2/2 通过（fc_3db 648.4 Hz） | 容差 MC 86.67%（52/60，最敏感 C2）；换 ±2% C0G 复验 100% |
+
+产物位置：`cases/<id>/`（`case.json`、`netlist.net`、`circuit_ir.json`、`mapping.json`、`sim_ac.cir`、`spec.json`、`metrics.json`、`opt.json`、`mc.json/mc.md`、`verify.json`、`reports/*.md`）；运行记录在 `runs/{sim,opt,mc,flows,snapshots}/`。
+
+## 5. 说法 → 调用（配方）
+
+| 用户说 | 你做 | 汇报 |
+|---|---|---|
+| “C1 增益/带宽/失调达标吗？” | `sim_run(case="c1_ne5532_amp")` | 一句结论 + 关键指标 + 5/5 通过 + `metrics.json` 路径 |
+| “C2 带通优化到 20 kHz、Q=10、增益 1” | `sim_optimize(case="c2_bpf_20k")` | `best_params`（E96 值）+ 优化前后 f0/Q/gain_20k + 是否 3/3 |
+| “把优化结果写回原理图并复验” | `sim_flow_run(flow="c2_optimize_apply")` → 停下时汇报将改值并等确认 → `sim_flow_resume(run_id)` | 改了哪些位号、复验偏差、`passed`、报告路径 |
+| “C3 在 1% 电阻/5% 电容下良率多少？” | `sim_montecarlo(case="c3_sk_lpf_1k")` | `yield_pct`、最敏感器件、p05/p95、是否 ≥90% |
+| “换 ±2% C0G 电容再验一次” | `sim_montecarlo(case="c3_sk_lpf_1k", spec="cases/c3_sk_lpf_1k/mc_spec_improved.json")` | 新达标率与对比 |
+| “故意改坏 R5 验证门禁回滚” | `sim_flow_run(flow="c2_corrupt_rollback")` | 哪条约束失败、实际值、`rolled_back_to`、校验和是否一致 |
+| “刚才那次流程怎样了 / 继续” | `sim_flow_status(run_id)` / `sim_flow_resume(run_id)` | 状态、每步摘要、待审批/错误 |
+| “这个案例有哪些约束/测量项？” | `case_info(case=...)` | 约束表达式列表 + 当前值 |
+| “搜一下 NE5532DR / 0603 10k” | `lceda_search(queries=["NE5532DR"])` | 编号、名称、封装、描述 |
+| “重建 C1 工程并导出网表” | `lceda_build(case="c1_ne5532_amp", rebuild=True)` | 放置数、连线数、ERC 计数 |
+
+## 6. 汇报格式
+
+- 先一句结论（达标 / 未达标 / 已回写 / 已回滚）；
+- 再列关键数字：指标名 实测值（目标范围）→ 通过/不通过；优化给“前 → 后”；容差给达标率与最敏感器件；
+- 最后给产物路径（`cases/<id>/metrics.json`、`opt.json`、`mc.md`、`reports/*.md`、`runs/flows/<run_id>/`）；
+- 失败时给原始错误信息与下一步建议，不猜。
+
+## 7. 限制（必须如实告诉用户）
+
+- **PCB / Gerber 未实现**：工程里 `pcb/PCB1.epcb2` 是空板；本仓库只做原理图 + 仿真验证闭环。要出板请用嘉立创EDA 专业版手工同步/布线，或 `multism新工作室` 的 KiCad `design_to_gerber` 流程。
+- **NE5532 是行为级模型**（GBW 10 MHz、SR 9 V/µs、Vos 0.5 mV、Rin 30 kΩ、Rout 30 Ω），不是 TI 官方 SPICE 模型。
+- **器件映射是白名单**：R/C/L、NE5532（LCSC `C7426`）、二极管、三极管；其他器件 `map` 会报 `unmapped`，需先在 `src/lceda_sim_agent/models.py` 加映射。
+- **只支持 3 个已建好的案例**；新电路需要先在嘉立创EDA 画原理图（或写 `case.json` 用 `build` 生成），再写 `spec.json` / `opt_spec.json` / `mc_spec.json`，流程 yaml 里 `case:` 是写死的，新案例要复制一份改。
+- **回写只改器件 `Value`**，不改立创料号（BOM `Supplier Part` 仍是旧料号）；仓库 `cases/<id>/project/` 是基线镜像，回写后的工程在 `~/Documents/LCEDA-Pro/projects/<工程名>/`。
+- **分析类型**：AC、TRAN；无 DC 工作点、噪声、温度扫描、FFT、参数扫描网格。优化只改无源器件值，不改拓扑。
+- **耗时**：单次仿真约 0.2–1 s；C2 优化约 40 s；MC 60 样本数十秒。长任务告知用户“正在跑”，不要卡住对话。
+- **确定性**：MC 由 `seed` 决定；优化受 scipy 版本与初值影响。
+- 不要同时跑两个流程改同一个工程；`resume` 依赖 `run_id`。

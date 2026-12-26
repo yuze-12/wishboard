@@ -1,0 +1,481 @@
+# -*- coding: utf-8 -*-
+"""MCP (Model Context Protocol) stdio server for lceda-sim-agent.
+
+Any MCP-capable AI client (WorkBuddy / Claude / Cursor / VS Code ...) can call
+these tools to run SPICE verification, optimisation, tolerance Monte Carlo and
+gated write-back flows on JLCEDA Pro (.eprj3) projects. Every tool shells out
+to `python -m lceda_sim_agent <cmd> ...` and returns JSON text.
+
+Protocol: JSON-RPC 2.0, one message per line on stdin/stdout (MCP stdio transport).
+"""
+import json
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+# Repo root: default = this file's directory. The WorkBuddy plugin ships a copy of this
+# server inside the plugin folder and points LCEDA_SIM_ROOT / LCEDA_SIM_PYTHON here.
+ROOT = os.environ.get("LCEDA_SIM_ROOT") or HERE
+PY = os.environ.get("LCEDA_SIM_PYTHON") or sys.executable
+VERSION = "0.2.0"
+
+if os.name == "nt":
+    _si = subprocess.STARTUPINFO()
+    _si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    _si.wShowWindow = 0
+    HIDDEN = {"creationflags": 0x08000000, "startupinfo": _si}
+else:
+    HIDDEN = {}
+
+
+def _env():
+    env = os.environ.copy()
+    src = os.path.join(ROOT, "src")
+    env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
+
+def _parse_json(out):
+    """Parse the first JSON object in `out` (CLI may print a trailing note line)."""
+    out = (out or "").strip().lstrip("\ufeff")
+    if not out:
+        return None
+    try:
+        return json.loads(out)
+    except Exception:
+        pass
+    i = out.find("{")
+    if i < 0:
+        return None
+    try:
+        obj, _ = json.JSONDecoder().raw_decode(out[i:])
+        return obj
+    except Exception:
+        return None
+
+
+def run_cli(argv, timeout=300):
+    """Run `python -m lceda_sim_agent <argv>`; return (parsed_json_or_None, error_text_or_None)."""
+    cmd = [PY, "-m", "lceda_sim_agent"] + [str(x) for x in argv]
+    try:
+        r = subprocess.run(cmd, cwd=ROOT, env=_env(), capture_output=True, text=True,
+                           timeout=timeout, encoding="utf-8", errors="replace",
+                           stdin=subprocess.DEVNULL, **HIDDEN)
+    except subprocess.TimeoutExpired:
+        return None, f"timeout after {timeout}s: {' '.join(cmd)}"
+    except Exception as e:  # noqa: BLE001
+        return None, f"{type(e).__name__}: {e}"
+    out = (r.stdout or "").strip()
+    err = (r.stderr or "").strip()
+    data = _parse_json(out)
+    if data is not None:
+        return data, None
+    msg = (out or err or f"exit code {r.returncode}")
+    return None, msg[-1500:]
+
+
+# --------------------------------------------------------------------------- helpers
+def _cases_dir():
+    return os.path.join(ROOT, "cases")
+
+
+def _read_json(path, default=None):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def _num(v):
+    if isinstance(v, float):
+        return float(f"{v:.6g}")
+    return v
+
+
+def _metrics_brief(m):
+    if not isinstance(m, dict):
+        return None
+    keep = ("gain_1k", "gain_db_1k", "gain_20k", "gain_100", "bw3db", "fc_3db", "f0", "q",
+            "peak_gain", "vout_pp", "vout_offset", "vout_clip")
+    out = {k: _num(m[k]) for k in keep if k in m}
+    return out or {k: _num(v) for k, v in list(m.items())[:12]}
+
+
+def list_cases():
+    base = _cases_dir()
+    rows = []
+    if not os.path.isdir(base):
+        return rows
+    for cid in sorted(os.listdir(base)):
+        d = os.path.join(base, cid)
+        case = _read_json(os.path.join(d, "case.json"))
+        if not case:
+            continue
+        row = {
+            "case": cid,
+            "title": case.get("title"),
+            "parts": len(case.get("parts") or []),
+            "nets": len(case.get("nets") or {}),
+            "targets": case.get("targets") or {},
+        }
+        spec = _read_json(os.path.join(d, "spec.json")) or {}
+        row["constraints"] = spec.get("constraints") or []
+        met = _read_json(os.path.join(d, "metrics.json"))
+        if met:
+            row["metrics_passed"] = met.get("passed")
+            row["metrics"] = _metrics_brief(met.get("metrics"))
+            row["failed_constraints"] = [c.get("expr") for c in (met.get("constraints") or [])
+                                         if not c.get("passed")]
+        opt = _read_json(os.path.join(d, "opt.json"))
+        if opt:
+            row["opt"] = {"best_params": opt.get("best_params"), "spec_passed": opt.get("spec_passed"),
+                          "objective": _num(opt.get("objective"))}
+        mc = _read_json(os.path.join(d, "mc.json"))
+        if mc:
+            row["mc"] = {"yield_pct": mc.get("yield_pct"), "n": mc.get("n"),
+                         "most_sensitive": mc.get("most_sensitive")}
+        ver = _read_json(os.path.join(d, "verify.json"))
+        if ver:
+            row["verify"] = {"passed": ver.get("passed"), "max_deviation": ver.get("max_deviation")}
+        rows.append(row)
+    return rows
+
+
+def case_info(cid):
+    d = os.path.join(_cases_dir(), cid)
+    case = _read_json(os.path.join(d, "case.json"))
+    if not case:
+        return None
+    info = {
+        "case": cid,
+        "title": case.get("title"),
+        "description": case.get("description"),
+        "targets": case.get("targets"),
+        "notes": case.get("notes"),
+        "parts": [{"ref": p.get("ref"), "lcsc": p.get("lcsc"), "unit": p.get("unit", 1)} for p in case.get("parts") or []],
+        "nets": case.get("nets"),
+    }
+    spec = _read_json(os.path.join(d, "spec.json")) or {}
+    info["spec"] = {"analyses": spec.get("analyses"), "measures": spec.get("measures"),
+                    "constraints": spec.get("constraints")}
+    for name in ("opt_spec.json", "mc_spec.json", "mc_spec_improved.json"):
+        p = os.path.join(d, name)
+        if os.path.exists(p):
+            info.setdefault("specs", {})[name] = _read_json(p)
+    met = _read_json(os.path.join(d, "metrics.json"))
+    if met:
+        info["metrics"] = {"passed": met.get("passed"), "values": _metrics_brief(met.get("metrics")),
+                           "constraints": met.get("constraints"), "run_dir": met.get("run_dir")}
+    for name in ("opt.json", "mc.json", "mc_improved.json", "verify.json"):
+        p = os.path.join(d, name)
+        if os.path.exists(p):
+            info.setdefault("artifacts", {})[name] = os.path.relpath(p, ROOT).replace("\\", "/")
+    opt = _read_json(os.path.join(d, "opt.json"))
+    if opt:
+        info["opt"] = {"best_params": opt.get("best_params"), "spec_passed": opt.get("spec_passed"),
+                       "objective": _num(opt.get("objective")), "e96": opt.get("e96"),
+                       "best_metrics": _metrics_brief(opt.get("best_metrics"))}
+    mc = _read_json(os.path.join(d, "mc.json"))
+    if mc:
+        info["mc"] = {"yield_pct": mc.get("yield_pct"), "n": mc.get("n"), "passed": mc.get("passed"),
+                      "failed": mc.get("failed"), "most_sensitive": mc.get("most_sensitive")}
+    mc2 = _read_json(os.path.join(d, "mc_improved.json"))
+    if mc2:
+        info["mc_improved"] = {"yield_pct": mc2.get("yield_pct"), "n": mc2.get("n")}
+    ver = _read_json(os.path.join(d, "verify.json"))
+    if ver:
+        info["verify"] = {"passed": ver.get("passed"), "max_deviation": ver.get("max_deviation"),
+                          "tolerance": ver.get("tolerance"), "metrics": _metrics_brief(ver.get("metrics"))}
+    files = []
+    for fn in ("netlist.net", "circuit_ir.json", "mapping.json", "sim_ac.cir", "sim_tran.cir",
+               "bom.csv", "build.json", "netlist_verified.net"):
+        if os.path.exists(os.path.join(d, fn)):
+            files.append(fn)
+    rep = os.path.join(d, "reports")
+    if os.path.isdir(rep):
+        files += ["reports/" + x for x in sorted(os.listdir(rep))]
+    info["files"] = files
+    return info
+
+
+def flows_for_case(cid):
+    data, err = run_cli(["flow", "list", "--json"], timeout=60)
+    if not data:
+        return []
+    return [f for f in data.get("flows") or [] if f.get("case") == cid]
+
+
+RECIPES = [
+    {"say": "C1 现在增益、带宽、失调达标吗？", "do": "sim_run(case='c1_ne5532_amp')"},
+    {"say": "C2 带通优化到 20 kHz、Q=10、增益 1", "do": "sim_optimize(case='c2_bpf_20k')"},
+    {"say": "把 C2 的优化结果写回原理图并复验", "do": "sim_flow_run(flow='c2_optimize_apply') → 停在 apply 时汇报将改值并等用户确认 → sim_flow_resume(run_id)"},
+    {"say": "C3 在 1% 电阻 / 5% 电容下良率多少？", "do": "sim_montecarlo(case='c3_sk_lpf_1k')"},
+    {"say": "C3 换 ±2% C0G 电容再验一次", "do": "sim_montecarlo(case='c3_sk_lpf_1k', spec='cases/c3_sk_lpf_1k/mc_spec_improved.json')"},
+    {"say": "故意改坏 R5，验证门禁拦截和自动回滚", "do": "sim_flow_run(flow='c2_corrupt_rollback')"},
+    {"say": "刚才那次流程怎样了 / 继续", "do": "sim_flow_status(run_id) / sim_flow_resume(run_id)"},
+    {"say": "这个案例有哪些约束、测量项和当前指标？", "do": "case_info(case='c1_ne5532_amp')"},
+    {"say": "搜一下 NE5532DR 或 0603 10k 的立创料号", "do": "lceda_search(queries=['NE5532DR'])（需要 lceda-pro）"},
+    {"say": "重建 C1 工程并导出网表", "do": "lceda_build(case='c1_ne5532_amp', rebuild=True)（需要 lceda-pro）"},
+    {"say": "有哪些案例、各自什么状态？", "do": "list_cases()"},
+]
+
+RULES = [
+    "改工程前必须得到用户明确同意：flow 的 apply 步骤会停在 waiting_approval；先告诉用户将改哪些位号、原值→新值、复验判据，用户同意后才 sim_flow_resume。",
+    "门禁失败如实报告（哪条约束、实际值 vs 目标、是否自动回滚），不得绕过，不得把 blocked 说成 ok。",
+    "不臆造数字：指标、passed、路径都来自工具返回。",
+    "默认 save=false（不覆盖 cases/<id>/ 下已提交的基线产物）；用户明确要求更新基线时才 save=true。",
+    "汇报格式：一句结论 + 关键数字（前→后）+ 产物路径。",
+    "PCB / Gerber 未实现；NE5532 是行为级模型不是 TI 官方模型；新器件需先在 models.py 加映射。",
+]
+
+
+def guide():
+    cases = list_cases()
+    flows, _ = run_cli(["flow", "list", "--json"], timeout=60)
+    return {
+        "name": "lceda-sim-agent",
+        "version": VERSION,
+        "root": ROOT,
+        "purpose": "嘉立创EDA (.eprj3) 工程：SPICE 仿真验证 → 约束门禁 → E96 优化 → 容差蒙特卡洛 → 回写原理图 → 复验 → 失败回滚",
+        "cases": cases,
+        "flows": (flows or {}).get("flows") or [],
+        "recipes": RECIPES,
+        "rules": RULES,
+        "limits": [
+            "PCB / Gerber 未实现（pcb/PCB1.epcb2 是空板）",
+            "NE5532 行为级模型（GBW 10 MHz、SR 9 V/us、Vos 0.5 mV），非 TI 官方 SPICE 模型",
+            "器件映射白名单：R/C/L、NE5532(C7426)、二极管、三极管；未识别会报 unmapped",
+            "只支持 3 个已建案例；新电路需先画原理图/写 case.json，再写 spec/opt_spec/mc_spec，flow 的 case 写死需复制 yaml",
+            "回写只改 Value，不改立创料号；仓库 cases/<id>/project 是基线镜像，回写后的工程在 ~/Documents/LCEDA-Pro/projects/<工程名>/",
+            "分析仅 AC/TRAN；无 DC/噪声/温度/FFT/参数扫描网格；优化只改无源器件值",
+            "lceda_* 工具需要嘉立创EDA 专业版桌面客户端；纯仿真/优化/容差不需要",
+        ],
+    }
+
+
+# --------------------------------------------------------------------------- tools
+TOOLS = [
+    {"name": "sim_guide",
+     "description": "Read this first: conversational handbook — cases with current status, flows, 'user says → call this' recipes and hard rules for lceda-sim-agent.",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "list_cases",
+     "description": "List the simulation cases (c1_ne5532_amp, c2_bpf_20k, c3_sk_lpf_1k) with title, constraints, metrics.passed, opt/mc/verify summaries.",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "case_info",
+     "description": "Full detail of one case: case.json (parts/nets/targets), spec.json (measures + constraints), specs (opt/mc), current metrics and artifact paths.",
+     "inputSchema": {"type": "object", "properties": {"case": {"type": "string", "description": "case id, e.g. c1_ne5532_amp"}},
+                     "required": ["case"]}},
+    {"name": "sim_run",
+     "description": "Run AC / TRAN simulation with ngspice on a case, compute metrics and evaluate spec.json constraint gates. "
+                    "Returns metrics, per-constraint pass/fail, overall passed and run_dir. By default does NOT overwrite the committed cases/<id>/metrics.json (save=false).",
+     "inputSchema": {"type": "object", "properties": {
+         "case": {"type": "string"},
+         "analyses": {"type": "string", "description": "comma list, e.g. 'ac' or 'ac,tran'; default from spec.json"},
+         "save": {"type": "boolean", "default": False, "description": "true = overwrite cases/<id>/metrics.json"},
+         "timeout": {"type": "number", "description": "seconds per analysis (default 180)"}},
+         "required": ["case"]}},
+    {"name": "sim_optimize",
+     "description": "Optimise passive component values: Nelder-Mead on log params then E96 snapping + E96 grid search. "
+                    "Reads cases/<id>/opt_spec.json (params/objective/constraints) and returns best_params, best_metrics, objective, spec_passed. ~40 s for C2.",
+     "inputSchema": {"type": "object", "properties": {
+         "case": {"type": "string"},
+         "spec": {"type": "string", "description": "optional path to opt_spec.json (default cases/<id>/opt_spec.json)"},
+         "max_iter": {"type": "integer"},
+         "save": {"type": "boolean", "default": False, "description": "true = overwrite cases/<id>/opt.json"}},
+         "required": ["case"]}},
+    {"name": "sim_montecarlo",
+     "description": "Tolerance Monte Carlo + one-at-a-time sensitivity. Reads cases/<id>/mc_spec.json (param tolerances, n, seed, constraints). "
+                    "Returns yield_pct, passed/failed counts, stats (mean/std/p05/p95), most_sensitive parts and report path.",
+     "inputSchema": {"type": "object", "properties": {
+         "case": {"type": "string"},
+         "spec": {"type": "string", "description": "optional path to mc_spec.json, e.g. cases/c3_sk_lpf_1k/mc_spec_improved.json"},
+         "n": {"type": "integer"},
+         "seed": {"type": "integer"},
+         "save": {"type": "boolean", "default": False, "description": "true = overwrite cases/<id>/mc.json"}},
+         "required": ["case"]}},
+    {"name": "sim_flow_list",
+     "description": "List built-in YAML workflows (c2_optimize_apply, c2_corrupt_rollback, c2_verify_only) with case and steps.",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "sim_flow_run",
+     "description": "Run a fixed workflow end-to-end. Returns status (ok|blocked|failed|waiting_approval), per-step results, pending approval step, gate_failures and rolled_back_to. "
+                    "If status is waiting_approval: tell the user exactly which components/values will be written and the verify criterion, then call sim_flow_resume after they confirm.",
+     "inputSchema": {"type": "object", "properties": {
+         "flow": {"type": "string", "description": "flow name, e.g. c2_optimize_apply"},
+         "dry_run": {"type": "boolean", "default": False},
+         "auto_approve": {"type": "boolean", "default": False, "description": "only when the user explicitly said not to ask"}},
+         "required": ["flow"]}},
+    {"name": "sim_flow_status",
+     "description": "Get the state of a flow run by run_id (from runs/flows/<run_id>/state.json).",
+     "inputSchema": {"type": "object", "properties": {"run_id": {"type": "string"}}, "required": ["run_id"]}},
+    {"name": "sim_flow_resume",
+     "description": "Approve the pending step of a waiting_approval flow run and continue (write-back → verify → report). Returns the updated state.",
+     "inputSchema": {"type": "object", "properties": {
+         "run_id": {"type": "string"},
+         "auto_approve": {"type": "boolean", "default": False}},
+         "required": ["run_id"]}},
+    {"name": "lceda_doctor",
+     "description": "Check the lceda-pro CLI and bridge state (version, connected, versionMatch). Needs the JLCEDA Pro desktop client installed.",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "lceda_search",
+     "description": "Search the LCSC (立创商城) device library through lceda-pro; returns lcsc id, name, footprint, description per query. Needs the desktop client.",
+     "inputSchema": {"type": "object", "properties": {
+         "queries": {"type": "array", "items": {"type": "string"}},
+         "limit": {"type": "integer", "default": 5}},
+         "required": ["queries"]}},
+    {"name": "lceda_build",
+     "description": "Create (or with rebuild=true, clear and rebuild) a case .eprj3 project in JLCEDA Pro from cases/<id>/case.json: place parts, wire nets, mark NC, ERC, export netlist + BOM. Needs the desktop client; ~25-35 s.",
+     "inputSchema": {"type": "object", "properties": {
+         "case": {"type": "string"}, "rebuild": {"type": "boolean", "default": False}},
+         "required": ["case"]}},
+    {"name": "lceda_inspect",
+     "description": "Open an existing case .eprj3 project, run ERC and export the netlist (updates cases/<id>/netlist.net). Needs the desktop client.",
+     "inputSchema": {"type": "object", "properties": {"case": {"type": "string"}}, "required": ["case"]}},
+]
+
+
+def _ok(obj):
+    return {"content": [{"type": "text", "text": json.dumps(obj, ensure_ascii=False, default=str)}],
+            "isError": False}
+
+
+def _err(msg):
+    return {"content": [{"type": "text", "text": str(msg)}], "isError": True}
+
+
+def call_tool(name, a):
+    a = a or {}
+    if name == "sim_guide":
+        return _ok(guide())
+    if name == "list_cases":
+        return _ok({"cases": list_cases()})
+    if name == "case_info":
+        info = case_info(str(a["case"]))
+        if info is None:
+            return _err(f"case not found: {a.get('case')}")
+        info["flows"] = flows_for_case(str(a["case"]))
+        return _ok(info)
+    if name == "sim_run":
+        argv = ["sim", str(a["case"]), "--json"]
+        if a.get("analyses"):
+            argv += ["--analyses", str(a["analyses"])]
+        if a.get("timeout"):
+            argv += ["--timeout", str(a["timeout"])]
+        if not a.get("save"):
+            argv.append("--no-save")
+        data, err = run_cli(argv, timeout=float(a.get("timeout") or 180) + 60)
+        return _err(err) if data is None else _ok(data)
+    if name == "sim_optimize":
+        argv = ["optimize", str(a["case"]), "--json"]
+        if a.get("spec"):
+            argv += ["--spec", str(a["spec"])]
+        if a.get("max_iter"):
+            argv += ["--max-iter", str(a["max_iter"])]
+        if not a.get("save"):
+            argv.append("--no-save")
+        data, err = run_cli(argv, timeout=900)
+        return _err(err) if data is None else _ok(data)
+    if name == "sim_montecarlo":
+        argv = ["montecarlo", str(a["case"]), "--json"]
+        if a.get("spec"):
+            argv += ["--spec", str(a["spec"])]
+        if a.get("n"):
+            argv += ["--n", str(a["n"])]
+        if a.get("seed") is not None:
+            argv += ["--seed", str(a["seed"])]
+        if not a.get("save"):
+            argv.append("--no-save")
+        data, err = run_cli(argv, timeout=900)
+        return _err(err) if data is None else _ok(data)
+    if name == "sim_flow_list":
+        data, err = run_cli(["flow", "list", "--json"], timeout=60)
+        return _err(err) if data is None else _ok(data)
+    if name == "sim_flow_run":
+        argv = ["flow", "run", str(a["flow"]), "--json"]
+        if a.get("dry_run"):
+            argv.append("--dry-run")
+        if a.get("auto_approve"):
+            argv.append("--auto-approve")
+        data, err = run_cli(argv, timeout=1200)
+        return _err(err) if data is None else _ok(data)
+    if name == "sim_flow_status":
+        data, err = run_cli(["flow", "status", str(a["run_id"]), "--json"], timeout=60)
+        return _err(err) if data is None else _ok(data)
+    if name == "sim_flow_resume":
+        argv = ["flow", "resume", str(a["run_id"]), "--json"]
+        if a.get("auto_approve"):
+            argv.append("--auto-approve")
+        data, err = run_cli(argv, timeout=1200)
+        return _err(err) if data is None else _ok(data)
+    if name == "lceda_doctor":
+        data, err = run_cli(["doctor"], timeout=90)
+        return _err(err) if data is None else _ok(data)
+    if name == "lceda_search":
+        qs = a.get("queries") or []
+        if isinstance(qs, str):
+            qs = [qs]
+        if not qs:
+            return _err("queries must be a non-empty list")
+        argv = ["search"] + [str(q) for q in qs] + ["--limit", str(a.get("limit") or 5)]
+        data, err = run_cli(argv, timeout=240)
+        return _err(err) if data is None else _ok(data)
+    if name == "lceda_build":
+        argv = ["build", str(a["case"])]
+        if a.get("rebuild"):
+            argv.append("--rebuild")
+        data, err = run_cli(argv, timeout=420)
+        return _err(err) if data is None else _ok(data)
+    if name == "lceda_inspect":
+        data, err = run_cli(["inspect", str(a["case"])], timeout=240)
+        return _err(err) if data is None else _ok(data)
+    return _err(f"unknown tool {name}")
+
+
+def handle(msg):
+    method = msg.get("method")
+    mid = msg.get("id")
+    params = msg.get("params") or {}
+    if method == "initialize":
+        return {"jsonrpc": "2.0", "id": mid, "result": {
+            "protocolVersion": params.get("protocolVersion", "2024-11-05"),
+            "capabilities": {"tools": {"listChanged": False}},
+            "serverInfo": {"name": "lceda-sim-agent", "version": VERSION}}}
+    if method in ("notifications/initialized", "initialized"):
+        return None
+    if method == "ping":
+        return {"jsonrpc": "2.0", "id": mid, "result": {}}
+    if method == "tools/list":
+        return {"jsonrpc": "2.0", "id": mid, "result": {"tools": TOOLS}}
+    if method == "tools/call":
+        try:
+            result = call_tool(params.get("name"), params.get("arguments"))
+        except Exception as e:  # noqa: BLE001
+            result = _err(f"{type(e).__name__}: {e}")
+        return {"jsonrpc": "2.0", "id": mid, "result": result}
+    if method in ("resources/list", "prompts/list"):
+        key = method.split("/")[0]
+        return {"jsonrpc": "2.0", "id": mid, "result": {key: []}}
+    if mid is None:
+        return None
+    return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"method not found: {method}"}}
+
+
+def main():
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except Exception:
+            continue
+        resp = handle(msg)
+        if resp is not None:
+            sys.stdout.write(json.dumps(resp, ensure_ascii=False, default=str) + "\n")
+            sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    main()

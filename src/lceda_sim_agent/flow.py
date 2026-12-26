@@ -233,6 +233,8 @@ def _brief(state: Dict[str, Any]) -> Dict[str, Any]:
     return {"flow": state.get("flow"), "run_id": state.get("run_id"), "case": state.get("case"),
             "status": state.get("status"), "pending": state.get("pending"),
             "gate_failures": state.get("gate_failures"), "rolled_back_to": state.get("rolled_back_to"),
+            "rollback_ok": (state.get("rollback") or {}).get("ok"),
+            "rollback_error": (state.get("rollback") or {}).get("error"),
             "steps": steps, "error": state.get("error"), "dir": state.get("dir")}
 
 
@@ -245,7 +247,11 @@ def _do_rollback(case, state, ctx, cases_dir, runs_dir):
             snap = res.get("snapshot")
     if not snap:
         return {"ok": False, "error": "no snapshot to roll back to"}
-    rb = ap.rollback(case, snap, cases_dir, runs_dir)
+    try:
+        rb = ap.rollback(case, snap, cases_dir, runs_dir)
+    except Exception as e:  # noqa: BLE001 - a failed rollback must not mask the step result
+        return {"ok": False, "snapshot": snap, "error": f"{type(e).__name__}: {e}"}
+    rb.setdefault("snapshot", snap)
     return rb
 
 

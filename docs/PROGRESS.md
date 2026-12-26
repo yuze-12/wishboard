@@ -284,3 +284,36 @@ ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通
 - 最终回归：`reproduce --tests`、`test_w6`、`flow` 冒烟；确认 `git log` 连续提交记录；
 - 可选：按 E96 值替换 LCSC 料号的回写增强、PPT/一页项目卡；
 - 验收目标：A10 完成（视频/提交材料），A9 视 API key 补齐情况。
+
+---
+
+## Agent 封装（2026-12-26）
+
+### 做了什么
+
+- `AGENTS.md`：给 AI 的使用契约 —— 三条铁律（改工程先审批 / 门禁失败如实报 / 不臆造数字）、14 个 MCP 工具表、说法→调用配方、汇报格式、限制；
+- `mcp_server.py`：MCP stdio 服务（JSON-RPC 2.0），每个工具包一层 CLI 并返回 JSON；`sim_guide` 输出案例状态 + 流程 + 配方 + 规则；
+- WorkBuddy 插件 `lceda-sim-agent`（本地市场 `workbuddy-plugins-local`）：技能 `lceda-sim` + 本地连接器 `sim`（`python ${PLUGIN_ROOT}/server/mcp_server.py`，`LCEDA_SIM_ROOT`/`LCEDA_SIM_PYTHON` 指向仓库与 `E:/python/python.exe`）+ `server/mcp_server.py` 副本 + 图标；`validate_plugin.py` 通过并已 `register_plugin.py` 注册；
+- `scripts/smoke_mcp.py`、`tests/test_agent.py`（8 项）；
+- 修复回滚健壮性：`apply.rollback` 改为**原地覆盖同步**（不整目录 `rmtree`），`_do_rollback` 捕获异常并写 `rollback_error`，流程始终保存状态（`rollback_ok` 字段）。
+
+### 验证结果（2026-12-26，真实运行）
+
+| 项 | 结果 |
+|---|---|
+| `python scripts/smoke_mcp.py` | **PASS**：initialize `lceda-sim-agent 0.2.0`；14 工具；`sim_guide` 3 案例/3 流程/11 配方；`list_cases`（c1 true / c2 false + verify true / c3 true）；`sim_run c1` passed、gain_1k 3.9813、bw3db 2.691 MHz；`flow dry-run` |
+| MCP 实测 `sim_optimize(c2)` | 33.7 s → `best_params {R5:75000, R7:357, R6:169000}`、`spec_passed true` |
+| MCP 实测 `sim_montecarlo(c3, n=6)` | 3.7 s → yield 83.33%（小样本） |
+| MCP 实测 `sim_flow_run(c2_corrupt_rollback)` | 27.8 s → `status=blocked`、`rollback_ok=true`、工程恢复为 75kΩ/357Ω/169kΩ |
+| `tests/test_agent.py` | 8 项 OK（AGENTS.md、initialize、tools/list 14 项、guide、list_cases/case_info、flow list、未知工具报错、插件包一致性） |
+| 插件副本（WorkBuddy 自带 Python 3.13） | initialize / tools/list / `sim_guide` / `list_cases` 正常 |
+| 回归 | `test_w1`–`test_w6` 全部 OK；`test_agent` OK |
+
+### 踩过的坑与解法
+
+1. **MCP 子进程里回滚失败**：`apply.rollback` 先 `shutil.rmtree(工程目录)` 再 `copytree`，在 MCP 子进程环境下被回收站钩子拦截（`[safe-delete] ... Some operations were aborted`），异常从 `_run_steps` 逃逸、`state.json` 未保存，且工程停留在被改坏状态（R5=750kΩ）。→ 改为逐文件原地覆盖 + 逐文件删除多余项（不删目录）；`_do_rollback` 捕获异常返回 `rollback_error`；`_brief` 增加 `rollback_ok` / `rollback_error`；用新回滚从快照恢复工程并重跑流程验证通过。
+2. **`case_info` 缺少 opt/mc/verify 摘要**：初版只给文件路径 → 补上 `opt`、`mc`、`mc_improved`、`verify` 解析摘要（测试发现）。
+
+### 下一步
+
+- W7：演示视频分镜与录制、README 定稿、`docs/SUBMIT.md`、最终全量回归；GitHub 公开仓库与报名（需用户操作）。
