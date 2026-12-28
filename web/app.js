@@ -254,7 +254,7 @@
     const latest = S.runs[0];
     const older = S.runs.slice(1);
     if (S.active && S.runs.findIndex((r) => r.run_id === S.active) > 0) S.olderOpen = true;
-    let html = "";
+    let html = `<div class="hist-latest" id="latestSlot">${recordHTML(latest, 0)}</div>`;
     if (older.length) {
       html += `<div class="hist-older ${S.olderOpen ? "open" : ""}" id="olderGroup">
         <div class="older-head" id="olderToggle" role="button" tabindex="0" title="展开/折叠旧版本列表">
@@ -266,7 +266,6 @@
         <div class="hist-older-list">${older.map((r, i) => recordHTML(r, i + 1)).join("")}</div>
       </div>`;
     }
-    html += `<div class="hist-latest" id="latestSlot">${recordHTML(latest, 0)}</div>`;
     box.innerHTML = html;
     renderNav();
     const a = S.active;
@@ -408,12 +407,10 @@
 
   function onHistoryWheel(e) {
     if (!S.runs.length) return;
-    const body = e.target.closest ? e.target.closest(".report-body") : null;
-    if (body && body.scrollHeight > body.clientHeight + 4) {
-      const atTop = body.scrollTop <= 0;
-      const atBottom = body.scrollTop + body.clientHeight >= body.scrollHeight - 2;
-      if ((e.deltaY < 0 && !atTop) || (e.deltaY > 0 && !atBottom)) return;
-    }
+    // version switching only over headers / bars; inside record content the wheel scrolls normally
+    const t = e.target;
+    if (t && t.closest && t.closest(".hist-body")) return;
+    if (!(t && t.closest && (t.closest(".hist-head") || t.closest(".older-head") || t.closest(".history-bar") || t.closest(".history-tip") || t.closest(".older-count")))) return;
     if (Math.abs(e.deltaY) < 4) return;
     e.preventDefault();
     const now = Date.now();
