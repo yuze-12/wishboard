@@ -4,7 +4,7 @@
   const $ = (id) => document.getElementById(id);
   const S = {
     runs: [], detail: {}, rendered: {}, active: null, busy: false, liveId: null,
-    pollTimer: null, wheelAt: 0, boot: null, olderOpen: false
+    pollTimer: null, boot: null, olderOpen: false
   };
 
   const STEPS = [
@@ -405,20 +405,6 @@
     selectRun(S.runs[nxt].run_id);
   }
 
-  function onHistoryWheel(e) {
-    if (!S.runs.length) return;
-    // version switching only over headers / bars; inside record content the wheel scrolls normally
-    const t = e.target;
-    if (t && t.closest && t.closest(".hist-body")) return;
-    if (!(t && t.closest && (t.closest(".hist-head") || t.closest(".older-head") || t.closest(".history-bar") || t.closest(".history-tip") || t.closest(".older-count")))) return;
-    if (Math.abs(e.deltaY) < 4) return;
-    e.preventDefault();
-    const now = Date.now();
-    if (now - S.wheelAt < 380) return;
-    S.wheelAt = now;
-    stepVersion(e.deltaY > 0 ? 1 : -1);
-  }
-
   async function refreshRuns() {
     try {
       const b = await api("/api/bootstrap");
@@ -569,7 +555,6 @@
     $("req").addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") startRun(); });
     $("verNewer").addEventListener("click", () => stepVersion(-1));
     $("verOlder").addEventListener("click", () => stepVersion(1));
-    $("historyWrap").addEventListener("wheel", onHistoryWheel, { passive: false });
     $("history").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-act]");
       if (btn) { e.stopPropagation(); approve(btn.dataset.run, btn.dataset.act === "approve"); return; }

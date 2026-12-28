@@ -545,3 +545,9 @@ ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通
 - 滚轮切换版本：`#historyWrap` 上监听 `wheel`（非 passive），在报告滚动区内部优先滚动报告，否则按滚轮方向切换较旧/较新版本（380 ms 节流）；顶部 `↑ 较新 / 第 k / n 版 / ↓ 较旧` 按钮与指示；折叠状态下导航/滚轮先展开最新版；
 - `/api/bootstrap` 的 runs 上限从 15 提到 200（「所有历史版本都可以展开查看」）；`refreshRuns` 合并服务器列表与本地运行中记录时按 run_id 排序，避免旧记录被误插到最前；报告 meta 对 `source=template_cache` 显示「方案来源：模板缓存（复用已确认设计）」；
 - 验证：Chrome 无头 + CDP 脚本（`runs/_shot/*.mjs`，验证后清理）实测：26 条历史全部渲染、仅最新展开；点击 v14 展开并折叠 v15；滚轮向下→v13、向上→v14；折叠后点「较旧」重新展开最新；通过界面发起缓存命中运行（design 0.26 s 复用）→ 新记录 v27 置顶实时更新（running → waiting_approval 审批按钮出现）→ 点击「可用：存为模板并画 PCB」→ 运行中 → done（DRC 通过）；无 JS 异常。
+
+### Web UI：全局移除滚轮切换版本（2026-12-29）
+
+- 用户反馈鼠标放在「生成历史」栏或 V27 标题上滚轮仍会翻页（上一版只把 `onHistoryWheel` 限制在标题栏/工具条上，实际仍会触发）；按要求**全局去掉**滚轮切换：删除 `web/app.js` 的 `onHistoryWheel`、`historyWrap` 的 `wheel` 监听与 `S.wheelAt`，`stepVersion` 仅保留给 `↑ 较新 / ↓ 较旧` 按钮使用；滚轮只做页面正常滚动；
+- `web/index.html` 更新按钮 tooltip 与提示文案（「切换版本请点 ↑ 较新 / ↓ 较旧 按钮或点击记录标题…滚轮只用于滚动页面，不会切换版本」）；README 同步；
+- `tests/test_agent_flow.py::TestDesignStage.test_static_and_units` 断言改为 `stepVersion` 存在且 `onHistoryWheel` / `"wheel"` 不存在；`node --check web/app.js`、5 项相关单测通过；运行中的 Web 服务（静态文件按请求读盘）返回的 `/app.js` 已无 wheel 相关代码，刷新页面即可生效。
