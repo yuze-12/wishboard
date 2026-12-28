@@ -76,6 +76,103 @@ if (a.layout !== false && spread > 1 && comps.length > 1) {
   spreadApplied = spread;
 }
 
+// ---- rule-based placement refinement: decoupling / bypass caps near their IC power pin ----
+let layoutRules = { enabled: false, moved: [], skipped: [] };
+if (a.layout !== false && a.layout_rules !== false) {
+  try {
+    const compsNow = await eda.pcb_PrimitiveComponent.getAll();
+    const padsNow = await eda.pcb_PrimitivePad.getAll();
+    // map pad -> component by primitiveId prefix
+    const compList = compsNow.map(c => ({
+      c: c, ref: c.getState_Designator() || '', id: c.getState_PrimitiveId() || '',
+      x: Number(c.getState_X()), y: Number(c.getState_Y()),
+      rot: Number(c.getState_Rotation()) || 0, layer: c.getState_Layer(), pads: [],
+    })).sort((p, q) => q.id.length - p.id.length);
+    for (const p of (padsNow || [])) {
+      const pid = p.getState_PrimitiveId() || '';
+      const owner = compList.find(o => o.id && pid.indexOf(o.id) === 0);
+      if (!owner) continue;
+      owner.pads.push({ net: p.getState_Net() || '', x: Number(p.getState_X()), y: Number(p.getState_Y()),
+                        w: Number((p.getState_Pad() || [])[1] || 0), h: Number((p.getState_Pad() || [])[2] || 0),
+                        num: p.getState_PadNumber() || '' });
+    }
+    const bboxOf = (o) => {
+      if (!o.pads.length) return { x0: o.x, y0: o.y, x1: o.x, y1: o.y };
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const p of o.pads) {
+        const w = Math.max(p.w, p.h) / 2 + 12;
+        x0 = Math.min(x0, p.x - w); x1 = Math.max(x1, p.x + w);
+        y0 = Math.min(y0, p.y - w); y1 = Math.max(y1, p.y + w);
+      }
+      return { x0, y0, x1, y1 };
+    };
+    const boxes = new Map(compList.map(o => [o.ref, bboxOf(o)]));
+    const overlaps = (ref, bx, pad) => {
+      for (const o of compList) {
+        if (o.ref === ref) continue;
+        const b = boxes.get(o.ref);
+        if (bx.x0 < b.x1 + pad && bx.x1 > b.x0 - pad && bx.y0 < b.y1 + pad && bx.y1 > b.y0 - pad) return true;
+      }
+      return false;
+    };
+    const isGnd = (n) => /^(GND|AGND|DGND|VSS)$/i.test(n || '');
+    const ics = compList.filter(o => /^U/i.test(o.ref));
+    const caps = compList.filter(o => /^C/i.test(o.ref) && o.pads.length === 2);
+    const moved = [];
+    for (const cap of caps) {
+      const gndPad = cap.pads.find(p => isGnd(p.net));
+      const sigPad = cap.pads.find(p => !isGnd(p.net));
+      if (!gndPad || !sigPad) continue;
+      // find an IC with a pad on the cap's non-GND net
+      let targetIc = null, targetPad = null;
+      for (const ic of ics) {
+        const tp = ic.pads.find(p => p.net === sigPad.net && p.net);
+        if (tp) { targetIc = ic; targetPad = tp; break; }
+      }
+      if (!targetIc) continue;
+      // direction: from IC center toward the power pad (outward), fallback +x
+      let dx = targetPad.x - targetIc.x, dy = targetPad.y - targetIc.y;
+      const len = Math.hypot(dx, dy) || 1;
+      dx /= len; dy /= len;
+      if (len < 1) { dx = 1; dy = 0; }
+      // distance from IC center to the IC bbox exit along (dx,dy)
+      const ib = boxes.get(targetIc.ref) || { x0: targetIc.x - 50, y0: targetIc.y - 50, x1: targetIc.x + 50, y1: targetIc.y + 50 };
+      const ibPad = 15; // extra safety margin around the IC body
+      const exitT = (dirX, dirY) => {
+        const tx = dirX > 1e-6 ? (ib.x1 + ibPad - targetIc.x) / dirX : (dirX < -1e-6 ? (ib.x0 - ibPad - targetIc.x) / dirX : Infinity);
+        const ty = dirY > 1e-6 ? (ib.y1 + ibPad - targetIc.y) / dirY : (dirY < -1e-6 ? (ib.y0 - ibPad - targetIc.y) / dirY : Infinity);
+        const t = Math.min(tx, ty);
+        return (isFinite(t) && t > 0) ? t : 0;
+      };
+      const capHalf = Math.max(sigPad.w, sigPad.h, 30) / 2 + 15;
+      const gap = 45; // mil clearance between cap bbox and IC bbox
+      const dirs = [[dx, dy], [-dy, dx], [dy, -dx], [-dx, -dy], [1, 0], [-1, 0], [0, 1], [0, -1]];
+      let placed = null;
+      for (const [ux, uy] of dirs) {
+        const t = exitT(ux, uy) + gap + capHalf;
+        const nx = targetIc.x + ux * t, ny = targetIc.y + uy * t;
+        const bx = { x0: nx - capHalf, y0: ny - capHalf, x1: nx + capHalf, y1: ny + capHalf };
+        if (!overlaps(cap.ref, bx, 22)) { placed = { x: nx, y: ny }; break; }
+      }
+      if (!placed) { layoutRules.skipped.push(cap.ref + ': no free slot near ' + targetIc.ref); continue; }
+      await eda.pcb_PrimitiveComponent.modify(cap.c.getState_PrimitiveId(), {
+        x: placed.x, y: placed.y, rotation: cap.rot, layer: cap.layer,
+      });
+      const oldBox = boxes.get(cap.ref);
+      boxes.set(cap.ref, { x0: placed.x - capHalf, y0: placed.y - capHalf, x1: placed.x + capHalf, y1: placed.y + capHalf });
+      moved.push({ ref: cap.ref, near: targetIc.ref, net: sigPad.net, from: [Math.round(cap.x), Math.round(cap.y)], to: [Math.round(placed.x), Math.round(placed.y)], old_box: oldBox });
+    }
+    if (moved.length) {
+      await eda.pcb_Document.save();
+      await new Promise(r => eda.sys_Timer.setTimeoutTimer('wr', 500, r));
+      comps = await eda.pcb_PrimitiveComponent.getAll();
+    }
+    layoutRules = { enabled: true, moved: moved, skipped: layoutRules.skipped };
+  } catch (e) {
+    layoutRules = { enabled: true, moved: [], skipped: ['error: ' + String((e && e.message) || e)] };
+  }
+}
+
 // ---- component bounding box ----
 const ids = comps.map(c => c.getState_PrimitiveId());
 const bb = await eda.pcb_Primitive.getPrimitivesBBox(ids);
@@ -130,5 +227,6 @@ return {
   bbox: {minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY, width_mil: bboxW, height_mil: bboxH},
   board: {x0: cx - W / 2, y0: cy - H / 2, width_mil: W, height_mil: H, width_mm: W * 25.4 / 1000, height_mm: H * 25.4 / 1000},
   removed_outlines: removed,
+  layout_rules: layoutRules,
   components: placed
 };

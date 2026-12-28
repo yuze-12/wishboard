@@ -559,3 +559,14 @@ ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通
 - `web/server.py` `/api/run/<id>` 的 downloads 改为按 `pcb.fab_dir` 解析：制造包 zip、Gerber 光绘 zip、BOM (xlsx)、贴片坐标 (CSV)、网表 net、原理图 PNG、PCB 板图、报告 Markdown 全部可下载；
 - 实测：续跑被旧服务重启打断的 `agent_20261229_001441`（`resume_agent` 恢复未完成步骤）→ pcb 42.87 s DRC 通过 → 制造包 8 个文件 233 KB（Gerber 21.8 KB / BOM 7.0 KB / 坐标 4.1 KB / 网表 9.5 KB / 原理图 153.4 KB / 报告 3.0 KB / 板图 66.6 KB / 制造说明）→ final_report 1.15 s → done；8 个下载链接全部 200；
 - 测试：新增 `TestFabPackage.test_pack_and_attach_report`（打包内容、报告替换后重打 zip、报告第 8 节清单表）；`test_index_page` 改为断言「愿成板 / WISHBOARD / 制造包」；相关 27 项单测 + `scripts/smoke_mcp.py` 通过；插件包内 `server/mcp_server.py` 已同步。
+
+### 可制造性路线图落地（M1–M8，2026-12-29，v0.9.1）
+
+- **M1/M3 下单前 DFM 自检**：新增 `dfm.py` + `js/pcb_inspect.js`（读板框/器件/焊盘/过孔/走线/铺铜/丝印数量）；检查 DRC、Gerber zip 层齐全（GTL/GBL/GTS/GBS/GTO/GKO/DRL）、BOM.xlsx 逐行位号/封装/立创料号、positions.csv（UTF-16 tab、坐标带 mm 后缀）、BOM↔坐标位号一致、netlist 器件块、板框尺寸、最小线宽、过孔孔径/环宽、插件孔径、铜皮到板边距离、贴片角度（含浮点容差）、GND 铺铜、安装孔、丝印说明、工艺假设；产出 `fab/dfm_report.{json,md}` + 报告第 9 节 + Web「下单前自检」卡片；`pcb_from_project` 导出后同会话调用 `pcb_inspect.js`，`agentflow.final_report` 在打包后跑自检并重建报告，`attach_fab_report` 自动收录 dfm 文件进 zip 与清单；
+- **M2 BOM/料号校验**：`js/probe_lcsc.js` 校验 LLM 给定 LCSC（存在性+封装），无效自动回退搜索并记录；`_pick_candidate` 改为打分（封装匹配 30 / 基础库 10 / 常用封装 6 / 关键词），`probe_search.js` 增加 `cls`/`mpn`；`build_case_project` 导出 BOM 后检查缺料号行；器件记录 `lcsc_source`（llm/builtin/search）；
+- **M4 规则化布局**：`pcb_auto.js` 按网表识别去耦/旁路电容（一端 GND、另一端接 IC 引脚网络），移到对应 IC 电源脚所在侧（沿 IC bbox 射线外扩、避开其它器件），实测 C1/C3 移到 U1 旁，DRC 0 违规；
+- **M5 铺铜/丝印**：实测 `pcb_PrimitivePour.create(net, layer, polygon, 'solid', false, name, prio, width, false)` 可建铺铜边框（2 个），但 headless 下 `rebuildAllCopperRegions` 返回空、`pcb_PrimitivePoured.getAll()` 为 0（铜区不生成），为避免出 Gerber 只有边框，默认不自动铺铜，DFM 以 warn 提示；`pcb_Dfm` 接口仅私有化构建可用；丝印位号不暴露独立文字图元（`pcb_PrimitiveString.getAll()` 为 0），无法自动避让，DFM 列为 info 提醒人工复核；
+- **M6 布线重试**：`pcb_from_project` 改为 `spread × {1, 1.35, 1.8}` 最多 3 次重试，按 DRC 违规数保留最优，`stages.attempts` 记录每轮；
+- **M7 设计层硬约束**：提示词要求优先 0603/0805、复用同料号、精简器件、custom 给可搜索料号；`_sanitize` 生成 `design_warnings`（非常用封装/custom 缺 search/器件 >30）写入报告注意事项；
+- **M8 回归脚本**：新增 `scripts/regression.py`（6 条语料、`--list/--only/--no-approve`、输出 `runs/regression/summary.{json,md}`，统计完成率/设计迭代/PCB DRC/制造包文件/DFM 通过·提醒·阻断/耗时）；
+- 实测：完整跑通 `agent_20261229_010932`（设计 2 轮 74.96 s → 报告 → 审批存模板 → 回写复验 → PCB 49.34 s DRC 0 → 制造包 → 自检通过 14/提醒 2/阻断 0：提醒为未铺铜、无安装孔；info 为丝印人工复核、工艺假设）；布局规则移动 C1、C3 到 U1 旁；新增 `TestDfm` 6 项单测，相关 12 项通过。

@@ -237,6 +237,20 @@ def render(info: Dict[str, Any]) -> str:
                 L.append(f"  - `{f}`")
         L.append("")
 
+    # 9. pre-order DFM self check
+    dfm = info.get("dfm")
+    if dfm:
+        s = dfm.get("summary") or {}
+        icon = {"pass": "✅", "warn": "⚠️", "fail": "❌", "info": "ℹ️"}
+        L += ["## 9. 下单前自检（DFM）", "",
+              f"- 结果：**通过 {s.get('pass', 0)} 项 · 提醒 {s.get('warn', 0)} 项 · 阻断 {s.get('fail', 0)} 项**"
+              f"（说明 {s.get('info', 0)} 项；规则：{dfm.get('rules', {}).get('process', '')}）",
+              f"- 自检明细：`fab/dfm_report.md` / `fab/dfm_report.json`", "",
+              "| 类别 | 检查项 | 结果 | 说明 |", "|---|---|---|---|"]
+        for c in dfm.get("checks") or []:
+            L.append(f"| {c.get('category', '')} | {c.get('label', '')} | {icon.get(c.get('status'), '')} {c.get('status', '')} | {c.get('detail', '')} |")
+        L.append("")
+
     # conclusion
     L += ["## 结论与下一步", ""]
     after_pass = info.get("after_passed")
@@ -247,6 +261,14 @@ def render(info: Dict[str, Any]) -> str:
     pcb_done = bool(pcb) and not pcb.get("skipped")
     if pcb_done:
         L.append(f"- 结论：**{'全部指标达标' if final_ok else '仍有指标未达标'}**；已完成回写、复验、PCB 出板与制造包归档（Gerber / BOM / 贴片坐标 / 网表 / 原理图 / 报告）。")
+        if dfm:
+            s = dfm.get("summary") or {}
+            if s.get("fail"):
+                L.append(f"- 下单前自检：**有 {s['fail']} 项阻断**，请先按第 9 节修正再下单。")
+            elif s.get("warn"):
+                L.append(f"- 下单前自检：无阻断项，{s.get('warn')} 项提醒建议复核（见第 9 节）。")
+            else:
+                L.append("- 下单前自检：全部通过，可直接上传 Gerber 下单。")
     elif ver:
         L.append(f"- 结论：**{'全部指标达标' if final_ok else '仍有指标未达标'}**；已完成回写与复验。"
                  + ("该案例尚未定义 PCB 布局，未出板。" if pcb and pcb.get("skipped") else ""))

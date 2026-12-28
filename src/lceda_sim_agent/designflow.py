@@ -86,12 +86,15 @@ SYSTEM_PROMPT = """你是资深模拟电路设计工程师，要把用户的自�
 - 已验证可直接仿真的器件（推荐）：
   * kind "R"/"C"/"L"：value 用 10k / 4.7k / 100nF / 10nF / 10uH 等（不带 Ω/F/H 后缀也可），package 默认 "0603"；
     值尽量取 E24/E96 标准值（立创库能搜到）；理论算出 7.96nF 这类非标值时，改用 8.2nF 或用两个标准值并联/串联，不要直接写非标值；
+    封装优先 "0603" / "0805"（常用基础库、好贴片、成本低），除非用户明确要求小型化，不要用 0402/0201；
+    阻容感尽量复用同一料号（减少 BOM 行数、降低贴片换料成本）；
   * kind "opamp_dual"：value "NE5532" 或 "TL072"（双运放，引脚：1=OUTA 2=INA- 3=INA+ 4=V- 5=INB+ 6=INB- 7=OUTB 8=V+）；不用的单元不要连引脚（会自动 NC）；
   * kind "opamp_single"：value "OP07"（单运放，引脚：2=IN- 3=IN+ 4=V- 6=OUT 7=V+）。
 - 其它任意器件（NE555、比较器、三极管、MOS、专用 IC 等）：kind 写 "custom"，value 写型号，search 写立创搜索词（如 "NE555 DIP-8" 或 "1N4148 SOD-123"），
   并在顶层 models 里给出 SPICE 子电路：{{"U2": {{"model": "NE555", "pins": ["1","2","3","4","5","6","7","8"], "text": ".subckt NE555 1 2 3 4 5 6 7 8\\n...\\n.ends"}}}}
-  要求：pins 按子电路端口顺序列出器件引脚号；text 里 .subckt 的端口顺序与 pins 一致；器件必须是立创库真实存在的料号（search 能搜到）。
-  没有可靠模型时优先用上面的运放/阻容感实现同等功能。
+  要求：pins 按子电路端口顺序列出器件引脚号；text 里 .subckt 的端口顺序与 pins 一致；器件必须是立创库真实存在的料号（search 能搜到），
+  search 写清型号+封装（如 "NE555 DIP-8"、"1N4148 SOD-123"），不要给不存在的 lcsc 编号（给了也会被校验并回退搜索）；
+  没有可靠模型时优先用上面的运放/阻容感实现同等功能。器件总数尽量精简（成本/面积意识），够用即可。
 
 二、nets（连接表）：{{"REF": {{"引脚号": "网络名"}}}}，引脚号是字符串；每个器件的每个已用引脚都要列出。
   供电网络名用大写 VCC / VEE / GND / VOUT 等，信号网络用大写字母数字；GND 表示地（仿真里映射到 0）。
@@ -216,6 +219,7 @@ def _sanitize(obj: Dict[str, Any], requirement: str) -> Dict[str, Any]:
     if not isinstance(parts, list) or not parts:
         raise ValueError("parts is empty")
     out_parts: List[Dict[str, Any]] = []
+    warns: List[str] = []
     seen = set()
     for i, p in enumerate(parts):
         if not isinstance(p, dict):
@@ -232,17 +236,25 @@ def _sanitize(obj: Dict[str, Any], requirement: str) -> Dict[str, Any]:
         q["kind"] = kind
         q["value"] = str(q.get("value") or "").strip()
         if kind in ("R", "C", "L"):
-            q["package"] = str(q.get("package") or "0603")
+            q["package"] = str(q.get("package") or "0603").strip()
             if not q["value"]:
                 raise ValueError(f"{ref}: value is required")
+            pkg_norm = q["package"].upper().replace(" ", "")
+            if pkg_norm not in ("0603", "0805", "1206"):
+                warns.append(f"{ref}: 使用非常用封装 {q['package']}（建议 0603/0805/1206，贴片与成本更友好）")
         elif kind in ("opamp_dual", "opamp_single"):
             if not q["value"]:
                 raise ValueError(f"{ref}: opamp value is required")
         elif kind == "custom":
             if not q["value"]:
                 raise ValueError(f"{ref}: custom part needs a value/part number")
+            if not q.get("search") and not q.get("lcsc"):
+                warns.append(f"{ref}: custom 器件未给 search 搜索词，可能无法匹配立创料号")
         out_parts.append(q)
+    if len(out_parts) > 30:
+        warns.append(f"器件总数 {len(out_parts)} 个偏多（成本/面积/焊接复杂度），建议精简")
     obj["parts"] = out_parts
+    obj["design_warnings"] = warns
     refs = {p["ref"] for p in out_parts}
 
     nets = obj.get("nets")
@@ -311,22 +323,83 @@ def _sanitize(obj: Dict[str, Any], requirement: str) -> Dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- LCSC resolve
+def _candidate_score(c: Dict[str, Any], query: str = "", package: str = "") -> float:
+    """Rank LCSC candidates: package match > basic/preferred library > common size > keyword overlap."""
+    score = 0.0
+    fp = str(c.get("footprint") or "").upper()
+    pk = (package or "").upper().replace(" ", "")
+    if pk and pk in fp:
+        score += 30.0
+    if any(x in fp for x in ("0603", "0805", "1206")):
+        score += 6.0
+    if "0402" in fp or "0201" in fp:
+        score -= 4.0
+    cls = str(c.get("cls") or "").lower()
+    if any(h in cls for h in ("basic", "preferred", "基础", "常用")):
+        score += 10.0
+    text = (str(c.get("name") or "") + " " + str(c.get("description") or "")).upper()
+    for tok in re.findall(r"[A-Z0-9]+", (query or "").upper()):
+        if len(tok) >= 2 and tok in text:
+            score += 2.0
+    return score
+
+
 def _pick_candidate(query: str, cands: List[Dict[str, Any]], package: str = "") -> Optional[Dict[str, Any]]:
     good = [c for c in (cands or []) if c.get("lcsc") and c.get("footprint")]
     if not good:
         return None
-    if package:
-        pk = package.upper()
-        for c in good:
-            if pk in str(c.get("footprint", "")).upper():
-                return c
+    good.sort(key=lambda c: _candidate_score(c, query, package), reverse=True)
     return good[0]
 
 
 def resolve_parts(parts: List[Dict[str, Any]], log=print) -> Tuple[List[Dict[str, Any]], List[str]]:
-    """Fill lcsc/footprint/mpn/description for every part; returns (parts, unresolved messages)."""
+    """Fill lcsc/footprint/mpn/description for every part; returns (parts, unresolved messages).
+
+    LLM-supplied LCSC ids are validated against the LCEDA device library (existence + footprint);
+    invalid ones are dropped and fall back to library search.  Every part records lcsc_source
+    ("llm" / "builtin" / "search").
+    """
     unresolved: List[str] = []
     queries: List[str] = []
+
+    # 1) validate LCSC ids already given by the LLM
+    given: Dict[str, List[Dict[str, Any]]] = {}
+    for p in parts:
+        if p.get("lcsc"):
+            lid = str(p["lcsc"]).strip().upper()
+            p["lcsc"] = lid
+            p.setdefault("lcsc_source", "llm")
+            given.setdefault(lid, []).append(p)
+    if given:
+        res: Any = {}
+        lc = None
+        sid = None
+        try:
+            lc = Lceda()
+            sid = lc.open(None, headless=True)
+            res = lc.invoke_file(sid, "probe_lcsc.js", {"ids": list(given.keys())}, timeout_ms=240000)
+        except Exception as e:  # noqa: BLE001
+            log(f"[design] LCSC validation skipped: {e}")
+        finally:
+            if sid and lc:
+                lc.close(sid, destroy=True)
+        if isinstance(res, dict):
+            for lid, plist in given.items():
+                info = res.get(lid) or {}
+                if info.get("ok"):
+                    for p in plist:
+                        p["footprint"] = p.get("footprint") or info.get("footprint") or ""
+                        p["mpn"] = p.get("mpn") or info.get("name") or p["value"]
+                        p["description"] = p.get("description") or info.get("description") or ""
+                        p["lcsc_cls"] = info.get("cls") or p.get("lcsc_cls") or ""
+                else:
+                    for p in plist:
+                        log(f"[design] LCSC {lid} for {p['ref']} invalid ({info.get('error')}); falling back to search")
+                        p["lcsc_invalid"] = lid
+                        for k in ("lcsc", "footprint", "mpn", "description", "lcsc_source", "lcsc_cls"):
+                            p.pop(k, None)
+
+    # 2) builtin opamps / collect search queries
     for p in parts:
         if p.get("lcsc"):
             p.setdefault("footprint", p.get("footprint") or "")
@@ -336,7 +409,8 @@ def resolve_parts(parts: List[Dict[str, Any]], log=print) -> Tuple[List[Dict[str
         if p["kind"] in ("opamp_dual", "opamp_single"):
             for k, info in KNOWN_OPAMPS.items():
                 if val.startswith(k):
-                    p.update({"lcsc": info["lcsc"], "mpn": info["mpn"], "footprint": info["footprint"]})
+                    p.update({"lcsc": info["lcsc"], "mpn": info["mpn"], "footprint": info["footprint"],
+                              "lcsc_source": "builtin"})
                     break
             if p.get("lcsc"):
                 continue
@@ -376,6 +450,8 @@ def resolve_parts(parts: List[Dict[str, Any]], log=print) -> Tuple[List[Dict[str
         p["footprint"] = c.get("footprint") or ""
         p["mpn"] = c.get("name") or p["value"]
         p["description"] = c.get("description") or ""
+        p["lcsc_source"] = "search"
+        p["lcsc_cls"] = c.get("cls") or ""
     return parts, unresolved
 
 
@@ -450,10 +526,28 @@ def build_case_project(case: Dict[str, Any], cases_dir: str, log=print) -> Dict[
         f.write(nl.get("text") or "")
     with open(os.path.join(case_dir, "bom.csv"), "w", encoding="utf-8", newline="\n") as f:
         f.write(bom.get("text") or "")
+    bom_text = bom.get("text") or ""
+    bom_lines = [ln for ln in bom_text.strip().splitlines() if ln.strip()]
+    bom_check: Dict[str, Any] = {"rows": max(0, len(bom_lines) - 1), "missing_supplier": []}
+    if bom_lines:
+        header = [h.strip() for h in bom_lines[0].split("\t")]
+        try:
+            i_des = header.index("Designator")
+            i_sup = header.index("Supplier Part")
+            for ln in bom_lines[1:]:
+                cells = ln.split("\t")
+                des = cells[i_des].strip() if i_des < len(cells) else ""
+                sup = cells[i_sup].strip() if i_sup < len(cells) else ""
+                if not sup:
+                    bom_check["missing_supplier"].append(des or "?")
+        except ValueError:
+            bom_check["error"] = "BOM 表头缺少 Designator / Supplier Part 列"
+    if bom_check["missing_supplier"]:
+        log("[design] BOM warning: missing LCSC supplier part for " + ", ".join(bom_check["missing_supplier"][:10]))
     summary = {"case": case_id, "steps": {"clear": clear, "place": {"count": placed.get("count")},
                                            "wire": wired, "nc": nc, "erc": erc},
                "netlist_chars": len(nl.get("text") or ""),
-               "bom_rows": max(0, len((bom.get("text") or "").strip().splitlines()) - 1)}
+               "bom_rows": bom_check["rows"], "bom_check": bom_check}
     dump_json(os.path.join(case_dir, "build.json"), summary)
     try:
         src = ap.project_dir(case)
@@ -675,9 +769,10 @@ def design_case(requirement: str, cases_dir: str, runs_dir: str, run_dir: Option
         "cautions": final_obj["cautions"], "requirements": final_obj["requirements"],
         "spec_path": os.path.abspath(os.path.join(case_dir, "spec.json")), "model": final_obj.get("_model"),
         "based_on": seed_id if seed else None,
-        "iterations": history, "parts": [{k: p.get(k) for k in ("ref", "kind", "value", "lcsc", "mpn", "footprint")} for p in final_obj["parts"]],
+        "iterations": history, "parts": [{k: p.get(k) for k in ("ref", "kind", "value", "lcsc", "lcsc_source", "mpn", "footprint")} for p in final_obj["parts"]],
         "nets": final_obj["nets"], "sources": final_obj["sources"], "measures": final_obj["measures"],
         "constraints": final_obj["constraints"], "seconds": round(time.time() - t0, 1),
+        "design_warnings": final_obj.get("design_warnings") or [],
     }
     if run_dir:
         dump_json(os.path.join(run_dir, "design.json"), result)

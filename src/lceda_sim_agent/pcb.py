@@ -93,6 +93,8 @@ _FAB_LABELS = {
     "schematic.png": "原理图 PNG",
     "report.md": "技术报告（Markdown）",
     "pcb.json": "PCB 构建记录（JSON）",
+    "dfm_report.json": "下单前自检结果（JSON）",
+    "dfm_report.md": "下单前自检报告（Markdown）",
 }
 
 
@@ -199,8 +201,17 @@ def attach_fab_report(run_dir: str, case_id: str, res: Dict[str, Any], report_md
     if not (os.path.isfile(report_md) and os.path.isdir(dst)):
         return res
     shutil.copyfile(report_md, target)
+    known = {m.get("rel") for m in (res.get("fab_manifest") or [])}
     manifest = [m for m in (res.get("fab_manifest") or []) if m.get("rel") not in ("report.md", "制造说明.txt")]
     manifest.append({"rel": "report.md", "label": _fab_label("report.md"), "bytes": os.path.getsize(target)})
+    # pick up files written into fab/ after packing (e.g. dfm_report.json / dfm_report.md)
+    for fn in sorted(os.listdir(dst)):
+        rel = fn.replace("\\", "/")
+        if rel in known or rel in ("fab_manifest.json", "制造说明.txt", "pcb.json", "report.md"):
+            continue
+        p = os.path.join(dst, fn)
+        if os.path.isfile(p):
+            manifest.append({"rel": rel, "label": _fab_label(rel), "bytes": os.path.getsize(p)})
     manifest.sort(key=lambda m: (0 if m["rel"].startswith("gerber/") else 1, m["rel"]))
     readme_bytes = _write_fab_readme(dst, case_id, res, manifest)
     manifest.append({"rel": "制造说明.txt", "label": "制造说明（板框 / DRC / 文件清单）", "bytes": readme_bytes})
@@ -232,7 +243,9 @@ def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Opti
                      min_w_mm: float = 20.0, min_h_mm: float = 15.0, replace_outline: bool = True,
                      timeout_s: int = 180, step: bool = False, spread: float = 1.35,
                      auto_footprint: bool = True, default_package: str = "0603",
-                     footprint_map: Optional[Dict[str, str]] = None, log=print) -> Dict[str, Any]:
+                     footprint_map: Optional[Dict[str, str]] = None,
+                     route_rules: Optional[Dict[str, Any]] = None, route_retries: int = 3,
+                     layout_rules: bool = True, log=print) -> Dict[str, Any]:
     """Generic PCB pipeline for ANY JLCEDA Pro project (no case.json / board layout needed).
 
     auto footprint -> sync schematic -> auto layout (LCEDA engine) -> board outline from component
@@ -305,7 +318,7 @@ def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Opti
                 "min_w_mil": round(float(min_w_mm) * 1000.0 / 25.4, 1),
                 "min_h_mil": round(float(min_h_mm) * 1000.0 / 25.4, 1),
                 "layout": (layout != "none"), "replace_outline": bool(replace_outline),
-                "spread": float(spread)}
+                "spread": float(spread), "layout_rules": bool(layout_rules)}
         if width_mm:
             args["width_mil"] = round(float(width_mm) * 1000.0 / 25.4, 1)
         if height_mm:
@@ -316,33 +329,57 @@ def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Opti
         log(f"[auto] components={auto.get('count')} layout={auto.get('layout')} ({auto.get('layout_ms')} ms) "
             f"board={auto.get('board', {}).get('width_mm'):.1f}x{auto.get('board', {}).get('height_mm'):.1f} mm")
         log("[route] autoroute + DRC ...")
-        route = lc.invoke_file(sid, "pcb_route.js", {"timeout_s": int(timeout_s), "rules": {}, "skip_nets": []},
-                               timeout_ms=(int(timeout_s) + 120) * 1000)
-        res["stages"]["route"] = route
-        res["drc_passed"] = bool(route.get("drc_passed"))
+        rargs = {"timeout_s": int(timeout_s), "rules": dict(route_rules or {}), "skip_nets": []}
+        route = lc.invoke_file(sid, "pcb_route.js", rargs, timeout_ms=(int(timeout_s) + 120) * 1000)
+        best = {"auto": auto, "route": route, "spread": float(spread)}
+        attempts = [{"spread": float(spread), "drc_passed": bool(route.get("drc_passed")),
+                     "drc_total": route.get("drc_total")}]
         log(f"[route] autoroute={route.get('autoroute')} route_ms={route.get('route_ms')} "
             f"drc_passed={route.get('drc_passed')} drc_total={route.get('drc_total')} {route.get('writeback', '')}")
+        # retry matrix: spread x {1, 1.35} with layout rules, final attempt without rules (spread x 1.6);
+        # keep the layout/route with the fewest DRC violations.
         if not route.get("drc_passed") and layout != "none" and not width_mm and not height_mm:
-            retry_spread = round(float(spread) * 1.6, 2)
-            log(f"[auto] DRC failed ({route.get('drc_total')} violations); retry with spread={retry_spread} ...")
-            args2 = dict(args)
-            args2["spread"] = retry_spread
-            auto2 = lc.invoke_file(sid, "pcb_auto.js", args2, timeout_ms=240000)
-            res["stages"]["auto_retry"] = auto2
-            res["board"] = auto2.get("board")
-            log(f"[auto] retry components={auto2.get('count')} layout={auto2.get('layout')} "
-                f"board={auto2.get('board', {}).get('width_mm'):.1f}x{auto2.get('board', {}).get('height_mm'):.1f} mm")
-            route2 = lc.invoke_file(sid, "pcb_route.js", {"timeout_s": int(timeout_s), "rules": {}, "skip_nets": []},
-                                    timeout_ms=(int(timeout_s) + 120) * 1000)
-            res["stages"]["route"] = route2
-            res["drc_passed"] = bool(route2.get("drc_passed"))
-            log(f"[route] retry autoroute={route2.get('autoroute')} route_ms={route2.get('route_ms')} "
-                f"drc_passed={route2.get('drc_passed')} drc_total={route2.get('drc_total')} {route2.get('writeback', '')}")
+            plan = [(round(float(spread) * 1.35, 2), bool(layout_rules)),
+                    (round(float(spread) * 1.6, 2), False)][:max(0, int(route_retries) - 1)]
+            for rs, use_rules in plan:
+                log(f"[auto] DRC failed ({route.get('drc_total')} violations); retry #{len(attempts)} with spread={rs} layout_rules={use_rules} ...")
+                args_i = dict(args)
+                args_i["spread"] = rs
+                args_i["layout_rules"] = use_rules
+                auto_i = lc.invoke_file(sid, "pcb_auto.js", args_i, timeout_ms=240000)
+                route_i = lc.invoke_file(sid, "pcb_route.js", rargs, timeout_ms=(int(timeout_s) + 120) * 1000)
+                attempts.append({"spread": rs, "layout_rules": use_rules,
+                                 "drc_passed": bool(route_i.get("drc_passed")),
+                                 "drc_total": route_i.get("drc_total")})
+                log(f"[route] retry spread={rs} layout_rules={use_rules} autoroute={route_i.get('autoroute')} "
+                    f"route_ms={route_i.get('route_ms')} drc_passed={route_i.get('drc_passed')} "
+                    f"drc_total={route_i.get('drc_total')} {route_i.get('writeback', '')}")
+                if route_i.get("drc_passed") or (route_i.get("drc_total") or 99999) < (best["route"].get("drc_total") or 99999):
+                    best = {"auto": auto_i, "route": route_i, "spread": rs}
+                if best["route"].get("drc_passed"):
+                    break
+        res["stages"]["auto"] = best["auto"]
+        res["stages"]["route"] = best["route"]
+        res["stages"]["attempts"] = attempts
+        res["board"] = best["auto"].get("board")
+        res["drc_passed"] = bool(best["route"].get("drc_passed"))
+        log(f"[route] selected spread={best['spread']} drc_passed={res['drc_passed']} "
+            f"drc_total={best['route'].get('drc_total')}")
         log("[export] gerber / BOM / pick&place / screenshot ...")
         exp = lc.invoke_file(sid, "pcb_export.js", {"out_dir": out_dir.replace("\\", "/"), "name": name,
                                                     "step": bool(step)}, timeout_ms=300000)
         res["stages"]["export"] = exp
         log(f"[export] ok={exp.get('ok')}")
+        # geometry dump for the pre-order DFM self check (read-only, same session)
+        try:
+            insp = lc.invoke_file(sid, "pcb_inspect.js", timeout_ms=120000)
+            res["inspect"] = insp
+            log(f"[inspect] components={insp.get('counts', {}).get('components')} pads={insp.get('counts', {}).get('pads')} "
+                f"vias={insp.get('counts', {}).get('vias')} lines={insp.get('counts', {}).get('lines')} "
+                f"pours={insp.get('pours')}")
+        except Exception as e:  # noqa: BLE001
+            res["inspect"] = {"error": f"{type(e).__name__}: {e}"}
+            log("[inspect] skipped: " + res["inspect"]["error"])
     except Exception as e:  # noqa: BLE001
         res["error"] = f"{type(e).__name__}: {e}"
         log("[error] " + res["error"])
@@ -416,6 +453,10 @@ def pcb_build(case_id: str, cases_dir: str, runs_dir: str, stages: Optional[List
                                timeout_ms=300000)
             res["steps"]["export"] = r
             log(f"[export] ok={r.get('ok')} bytes={r.get('gerber_bytes')}")
+        try:
+            res["inspect"] = lc.invoke_file(sid, "pcb_inspect.js", timeout_ms=120000)
+        except Exception as e:  # noqa: BLE001
+            res["inspect"] = {"error": f"{type(e).__name__}: {e}"}
     except Exception as e:  # noqa: BLE001
         res["error"] = f"{type(e).__name__}: {e}"
         log("[error] " + res["error"])

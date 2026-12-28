@@ -26,6 +26,8 @@ for (const q of queries) {
     lcsc: d.otherProperty?.supplierId || d.supplierId || '',
     footprint: d.footprintName || d.footprint?.name || d.otherProperty?.footprint || '',
     description: (d.description || d.otherProperty?.description || '').slice(0, 80),
+    cls: String(d.otherProperty?.['JLCPCB Part Class'] || ''),
+    mpn: String(d.otherProperty?.['Manufacturer Part'] || d.name || ''),
   }));
 }
 return out;

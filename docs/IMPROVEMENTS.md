@@ -135,3 +135,19 @@
 - 先探测 LCEDA API 能读取到的 PCB 几何数据（导线线宽、过孔孔径、焊盘/丝印位置），把可确定判定的检查项做成 `dfm.py`；
 - 输出 `dfm_report.json`、报告第 9 节与 Web 徽标；
 - 用 `agent_20261229_001441` 真实样例验证，再补单测。
+
+---
+
+## 7. 实施进展（2026-12-29，v0.9.1）
+
+| 项 | 状态 | 落地内容 | 限制 / 说明 |
+|---|---|---|---|
+| M1 下单前 DFM 自检 | ✅ 已完成 | `dfm.py` + `js/pcb_inspect.js`：DRC、板框尺寸、最小线宽、过孔孔径/环宽、插件孔径、铜皮/焊盘到板边距离、贴片角度、GND 铺铜、安装孔、丝印说明、工艺假设；输出 `fab/dfm_report.{json,md}`、报告第 9 节、Web「下单前自检」卡片、制造包内同步 | 丝印位号由封装库随器件绘制，API 不暴露独立文字图元，无法自动检测压焊盘（列为 info 提醒人工复核）；LCEDA `pcb_Dfm` 接口仅私有化构建可用，故采用自研确定性规则 |
+| M3 制造文件一致性校验 | ✅ 已完成 | Gerber zip 层完整性（GTL/GBL/GTS/GBS/GTO/GKO/DRL）、BOM.xlsx 逐行位号/封装/立创料号、positions.csv（UTF-16 tab）坐标数值、BOM↔坐标位号一一对应、netlist 器件块数 | — |
+| M2 BOM/料号校验 | ✅ 已完成 | `js/probe_lcsc.js` 校验 LLM 给定 LCSC 存在性与封装（无效自动回退搜索并记录）；候选打分加入封装匹配/基础库/常用封装/关键词；`build_case_project` 导出 BOM 后校验缺料号行；器件记录 `lcsc_source` | 库存/价格未查（LCEDA 库搜索未返回库存字段），基础库标记依赖 `JLCPCB Part Class` |
+| M4 规则化布局 | ✅ 部分完成 | `js/pcb_auto.js`：去耦/旁路电容按网表识别（GND + 电源/偏置网络）并移到对应 IC 电源脚所在侧、避开其它器件与 IC 本体；实测 C1/C3 移到 U1 旁，DRC 0 违规 | 连接器靠板边、安装孔、模板锁定位置未做 |
+| M5 铺铜 / 丝印 | ⚠️ 未启用 | 实测 `pcb_PrimitivePour.create(net, layer, polygon, 'solid', ...)` 可创建铺铜边框（2 个，DRC 0），但 headless 下 `rebuildAllCopperRegions` 不生成铜区（`poured=0`），直接出 Gerber 有风险，暂不自动铺铜；DFM 以 warn 提示 | 丝印位号无独立图元 API，无法自动挪位；需 GUI/后续版本或改用非 headless 重建 |
+| M6 布线重试矩阵 | ✅ 已完成 | `pcb_from_project` 重试矩阵 `spread × {1, 1.35, 1.8}`（最多 3 次），按 DRC 违规数保留最优；`stages.attempts` 记录每次结果 | 线宽/过孔规格仍用 LCEDA 默认规则（10 mil / 0.3 mm 孔 / 0.6 mm 外径） |
+| M7 设计层硬约束 | ✅ 已完成 | 提示词：优先 0603/0805、复用同料号、精简器件数、custom 必须给可搜索料号；`_sanitize` 生成 `design_warnings`（非常用封装、custom 缺 search、器件过多）并写入报告注意事项；`resolve_parts` 校验 LCSC | 成本/面积数值预算与降额检查未做 |
+| M8 回归集与度量 | ✅ 已完成 | `scripts/regression.py`：6 条需求语料，跑全链路统计完成率、设计迭代、PCB DRC、制造包文件数、DFM 通过/提醒/阻断、耗时，输出 `runs/regression/summary.{json,md}` | 全量 6 条语料耗时较长，按需 `--only` 分批跑 |
+| M9 多模型矩阵 | ⏳ 用户负责 | — | 建议用 promptfoo 做同题对比 |

@@ -215,6 +215,7 @@ def _build_report(run_dir: str, state: Dict[str, Any], cases_dir: str) -> Dict[s
         "base_run_dir": bdir,
         "verify": state.get("verify"),
         "pcb": state.get("pcb"),
+        "dfm": state.get("dfm"),
     }
     md = rpt.render(info)
     dump_json(os.path.join(run_dir, "report_info.json"), info)
@@ -239,7 +240,7 @@ def run_agent(requirement: str, cases_dir: str, runs_dir: str, case_hint: Option
         "run_id": run_id, "status": "running", "requirement": requirement, "case": None,
         "template": None, "title": None, "model": None, "source": None, "params": {}, "dir": run_dir,
         "steps": {}, "optimized": False, "base": None, "after": None, "opt": None,
-        "verify": None, "pcb": None, "error": None, "started": now_stamp(),
+        "verify": None, "pcb": None, "dfm": None, "error": None, "started": now_stamp(),
         "designed": False, "design": None, "template_used": None, "template_saved": None,
         "design_cache_score": 0.0,
     }
@@ -310,11 +311,14 @@ def run_agent(requirement: str, cases_dir: str, runs_dir: str, case_hint: Option
                     if mode == "auto" and use_llm:
                         log(f"[design] no template cache match (best score {sc}); free-form design ...")
                     d = design_case(requirement, cases_dir, runs_dir, run_dir=run_dir, use_llm=use_llm, log=log)
+                cautions = list(d.get("cautions") or [])
+                for w in (d.get("design_warnings") or []):
+                    cautions.append("设计规则提醒：" + w)
                 state.update({"case": d["case"], "template": "auto_design", "title": d["title"],
                               "model": d.get("model"),
                               "source": "template_cache" if d.get("reused") else "design", "params": {},
                               "description": d.get("description"), "topology": "",
-                              "cautions": d.get("cautions") or [], "spec_path": d["spec_path"],
+                              "cautions": cautions, "spec_path": d["spec_path"],
                               "opt_spec_path": None, "designed": True, "design": d,
                               "template_used": used_tpl, "design_cache_score": sc})
                 _save(run_dir, state)
@@ -454,7 +458,12 @@ def _summ(sid: str, res: Any) -> str:
         return f"DRC={'通过' if res.get('drc_passed') else '未通过'} · {res.get('writeback', '')}"
     if sid == "final_report":
         n = res.get("fab_files") or 0
-        return f"报告已归档" + (f" · 制造包 {n} 个文件" if n else "")
+        txt = "报告已归档" + (f" · 制造包 {n} 个文件" if n else "")
+        d = res.get("dfm") or {}
+        s = d.get("summary") or {}
+        if s:
+            txt += f" · 自检 通过{s.get('pass', 0)}/提醒{s.get('warn', 0)}/阻断{s.get('fail', 0)}"
+        return txt
     if sid == "apply":
         return "回写 " + ", ".join(f"{c.get('ref')}→{c.get('after')}" for c in (res.get("changed") or []))
     return ""
@@ -463,7 +472,7 @@ def _summ(sid: str, res: Any) -> str:
 def _public(state: Dict[str, Any]) -> Dict[str, Any]:
     keys = ("run_id", "status", "pending", "requirement", "case", "template", "title", "model", "source",
             "params", "description", "topology", "cautions", "optimized", "steps", "base", "after", "opt",
-            "verify", "pcb", "report_md", "assets", "error", "dir", "started", "designed",
+            "verify", "pcb", "dfm", "report_md", "assets", "error", "dir", "started", "designed",
             "template_used", "template_saved", "design_cache_score")
     out = {k: state.get(k) for k in keys}
     if isinstance(out.get("opt"), dict) and "trace" in out["opt"]:
@@ -649,6 +658,9 @@ def resume_agent(run_id: str, cases_dir: str, runs_dir: str, approve: bool = Tru
                        "files": gres.get("files"), "fab_zip": gres.get("fab_zip"), "fab_dir": out_dir,
                        "board_png": board_png, "seconds": gres.get("seconds"), "error": gres.get("error"),
                        "generic": True, "footprint_blocked": bool(gres.get("footprint_blocked")),
+                       "inspect": gres.get("inspect"),
+                       "attempts": (gres.get("stages") or {}).get("attempts"),
+                       "layout_rules": (auto.get("layout_rules") or {}),
                        "footprint": {"assigned": fp.get("assigned") or [], "kept": fp.get("kept"),
                                      "unresolved": fp.get("unresolved") or [], "failed": fp.get("failed") or [],
                                      "error": fp.get("error")}}
@@ -669,7 +681,8 @@ def resume_agent(run_id: str, cases_dir: str, runs_dir: str, approve: bool = Tru
                    "route_ms": (res.get("steps", {}).get("route") or {}).get("route_ms"),
                    "writeback": (res.get("steps", {}).get("route") or {}).get("writeback"),
                    "files": res.get("files"), "fab_zip": res.get("fab_zip"), "fab_dir": res.get("fab_dir"),
-                   "board_png": board_png, "seconds": res.get("seconds"), "error": res.get("error")}
+                   "board_png": board_png, "seconds": res.get("seconds"), "error": res.get("error"),
+                   "inspect": res.get("inspect")}
             dump_json(os.path.join(run_dir, "pcb.json"), out)
             return out
 
@@ -690,10 +703,16 @@ def resume_agent(run_id: str, cases_dir: str, runs_dir: str, approve: bool = Tru
                 state["pcb"] = packed
                 _save(run_dir, state)
                 fab_files = len(packed.get("fab_manifest") or [])
+                # pre-order DFM self check (M1 + M3): deterministic rules on fab files + PCB geometry
+                from . import dfm as dfmmod
+                rep = dfmmod.run_checks(run_dir, state["case"], state["pcb"], cases_dir=cases_dir, log=log)
+                state["dfm"] = rep
+                _save(run_dir, state)
             r = _build_report(run_dir, state, cases_dir)
             if fab_files:
                 state["pcb"] = pcbmod.attach_fab_report(run_dir, state["case"], state["pcb"],
                                                         os.path.join(run_dir, REPORT_NAME))
+                fab_files = len(state["pcb"].get("fab_manifest") or []) or fab_files
                 _save(run_dir, state)
             dst_dir = os.path.join(cases_dir, state["case"], "reports", state["run_id"])
             os.makedirs(dst_dir, exist_ok=True)
@@ -704,7 +723,8 @@ def resume_agent(run_id: str, cases_dir: str, runs_dir: str, approve: bool = Tru
             fab_zip = (state.get("pcb") or {}).get("fab_zip")
             if fab_files and fab_zip and os.path.isfile(fab_zip):
                 shutil.copyfile(fab_zip, os.path.join(dst_dir, os.path.basename(fab_zip)))
-            return {"report": r["report"], "copied_to": dst_dir, "fab_files": fab_files}
+            return {"report": r["report"], "copied_to": dst_dir, "fab_files": fab_files,
+                    "dfm": state.get("dfm")}
 
         step("final_report", do_final)
         state["status"] = "done"

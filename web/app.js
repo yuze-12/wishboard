@@ -185,6 +185,26 @@
     </div>`;
   }
 
+  function dfmHTML(dfm) {
+    if (!dfm || !dfm.checks) return "";
+    const s = dfm.summary || {};
+    const cls = s.fail ? "bad" : (s.warn ? "warn" : "ok");
+    const txt = `通过 ${s.pass || 0} · 提醒 ${s.warn || 0} · 阻断 ${s.fail || 0}`;
+    const ico = { pass: "✓", warn: "!", fail: "✕", info: "i" };
+    const rows = dfm.checks.map((c) => `<div class="dfm-item ${esc(c.status)}">
+        <span class="dfm-dot">${ico[c.status] || "·"}</span>
+        <span class="dfm-cat">${esc(c.category || "")}</span>
+        <span class="dfm-label">${esc(c.label || "")}</span>
+        <span class="dfm-detail">${esc(c.detail || "")}</span>
+      </div>`).join("");
+    return `<div class="sub-card dfm-card">
+      <div class="sub-head"><div class="sub-title"><span class="idx">03b</span> 下单前自检（DFM）</div>
+        <span class="dfm-sum ${cls}">${esc(txt)}</span></div>
+      <div class="dfm-list">${rows}</div>
+      <div class="dfm-note">规则：${esc((dfm.rules && dfm.rules.process) || "")} · 明细见制造包 <code>fab/dfm_report.md</code></div>
+    </div>`;
+  }
+
   function downloadsHTML(list) {
     return (list || []).map((d) => `<a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.label)}</a>`).join("");
   }
@@ -311,6 +331,7 @@
           <div class="run-meta">${esc(bits.join(" ｜ "))}</div>
         </div>
         ${met ? `<div class="sub-card"><div class="sub-title"><span class="idx">03</span> 关键指标</div><div class="metrics">${met}</div></div>` : ""}
+        ${dfmHTML(st.dfm)}
       </div>
       <div class="hist-right">
         <div class="sub-card report-card">

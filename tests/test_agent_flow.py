@@ -274,6 +274,174 @@ class TestDesignStage(unittest.TestCase):
         self.assertTrue(res["passed"], res.get("constraints"))
 
 
+class TestDfm(unittest.TestCase):
+    @staticmethod
+    def _make_xlsx(path, rows):
+        import zipfile
+        shared = []
+        def sid(txt):
+            if txt not in shared:
+                shared.append(txt)
+            return shared.index(txt)
+        def col_letter(i):
+            s = ""
+            i += 1
+            while i:
+                i, r = divmod(i - 1, 26)
+                s = chr(65 + r) + s
+            return s
+        xml_rows = []
+        for ri, row in enumerate(rows):
+            cells = []
+            for ci, val in enumerate(row):
+                if val == "":
+                    continue
+                cells.append(f'<c r="{col_letter(ci)}{ri + 1}" t="s"><v>{sid(str(val))}</v></c>')
+            xml_rows.append(f'<row r="{ri + 1}">' + "".join(cells) + "</row>")
+        sheet = ('<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+                 + "".join(xml_rows) + "</sheetData></worksheet>")
+        sst = ('<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+               + "".join(f"<si><t>{s}</t></si>" for s in shared) + "</sst>")
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr("[Content_Types].xml", "<Types/>")
+            z.writestr("xl/sharedStrings.xml", sst)
+            z.writestr("xl/worksheets/sheet1.xml", sheet)
+
+    def _fixture(self, tmp, bad_gerber=False, bad_bom=False, mismatch=False):
+        import zipfile
+        fab = os.path.join(tmp, "fab")
+        os.makedirs(os.path.join(fab, "gerber"), exist_ok=True)
+        gz = os.path.join(fab, "gerber", "Auto_demo-Gerber.zip")
+        entries = ["Gerber_TopLayer.GTL", "Gerber_BottomLayer.GBL", "Gerber_TopSolderMaskLayer.GTS",
+                   "Gerber_BottomSolderMaskLayer.GBS", "Gerber_TopSilkscreenLayer.GTO",
+                   "Gerber_BoardOutlineLayer.GKO", "Drill_PTH_Through.DRL"]
+        if bad_gerber:
+            entries.remove("Gerber_TopLayer.GTL")
+        with zipfile.ZipFile(gz, "w") as z:
+            for e in entries:
+                z.writestr(e, "X" * 200)
+        bom_rows = [["No.", "Quantity", "Comment", "Designator", "Footprint", "Value", "Manufacturer Part", "Manufacturer", "Supplier Part", "Supplier"],
+                    ["1", "1", "10k", "R1", "R0603", "10k", "RC0603", "YAGEO", "" if bad_bom else "C25804", "LCSC"],
+                    ["2", "1", "100nF", "C1", "C0603", "100nF", "CC0603", "TDK", "C14663", "LCSC"]]
+        self._make_xlsx(os.path.join(fab, "BOM.xlsx"), bom_rows)
+        pos = os.path.join(fab, "positions.csv")
+        txt = "Designator\tDevice\tFootprint\tMid X\tMid Y\tRotation\tLayer\n"
+        txt += '"R1"\t"RC0603"\t"R0603"\t"10.5mm"\t"-3.2mm"\t"0"\t"T"\n'
+        txt += ('"C9"\t"CC0603"\t"C0603"\t"12mm"\t"1mm"\t"90"\t"T"\n' if mismatch else
+                '"C1"\t"CC0603"\t"C0603"\t"12mm"\t"1mm"\t"90"\t"T"\n')
+        with open(pos, "wb") as f:
+            f.write(txt.encode("utf-16"))
+        with open(os.path.join(fab, "netlist.net"), "w", encoding="utf-8") as f:
+            f.write("[\nDESIGNATOR\nR1\n]\n[\nDESIGNATOR\nC1\n]\n")
+        for fn in ("schematic.png", "report.md", "pcb.png"):
+            with open(os.path.join(fab, fn), "w", encoding="utf-8") as f:
+                f.write("x")
+        inspect = {
+            "board": {"x0": 0, "y0": 0, "x1": 1000, "y1": 800, "width_mm": 25.4, "height_mm": 20.32},
+            "components": [{"ref": "R1", "rotation": 0}, {"ref": "C1", "rotation": -90.00000000000001}],
+            "pads": [{"ref": "R1", "num": "1", "net": "A", "x": 100, "y": 100, "w": 30, "h": 30, "rotation": 0},
+                     {"ref": "C1", "num": "1", "net": "A", "x": 300, "y": 300, "w": 30, "h": 30, "rotation": 90}],
+            "vias": [{"x": 500, "y": 400, "hole": 12, "diameter": 24, "net": "A"}],
+            "lines": [{"net": "A", "width": 10, "x1": 100, "y1": 100, "x2": 300, "y2": 100}],
+            "pours": 0, "strings": 0,
+        }
+        pcb_res = {"fab_dir": fab, "files": ["gerber/Auto_demo-Gerber.zip", "BOM.xlsx", "positions.csv", "pcb.png"],
+                   "drc_passed": True, "drc_total": 0, "inspect": inspect}
+        return fab, pcb_res
+
+    def test_evaluate_pass_and_warn(self):
+        from lceda_sim_agent import dfm
+        tmp = tempfile.mkdtemp(prefix="dfm_")
+        try:
+            fab, pcb_res = self._fixture(tmp)
+            rep = dfm.evaluate(fab, "auto_demo", pcb_res)
+            by = {c["id"]: c for c in rep["checks"]}
+            self.assertEqual(by["drc"]["status"], "pass")
+            self.assertEqual(by["gerber"]["status"], "pass")
+            self.assertEqual(by["bom"]["status"], "pass")
+            self.assertEqual(by["pnp"]["status"], "pass")
+            self.assertEqual(by["bom_pnp_match"]["status"], "pass")
+            self.assertEqual(by["netlist"]["status"], "pass")
+            self.assertEqual(by["min_trace"]["status"], "pass")
+            self.assertEqual(by["via_size"]["status"], "pass")
+            self.assertEqual(by["copper_edge"]["status"], "pass")
+            self.assertEqual(by["rotation"]["status"], "pass")
+            self.assertEqual(by["copper_pour"]["status"], "warn")
+            self.assertEqual(by["mounting_holes"]["status"], "warn")
+            self.assertEqual(rep["summary"]["fail"], 0)
+            md = dfm.to_markdown(rep)
+            self.assertIn("下单前自检报告", md)
+            self.assertIn("GND 铺铜", md)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_evaluate_failures(self):
+        from lceda_sim_agent import dfm
+        for kw in ({"bad_gerber": True}, {"bad_bom": True}, {"mismatch": True}):
+            tmp = tempfile.mkdtemp(prefix="dfm_")
+            try:
+                fab, pcb_res = self._fixture(tmp, **kw)
+                rep = dfm.evaluate(fab, "auto_demo", pcb_res)
+                self.assertGreaterEqual(rep["summary"]["fail"], 1, kw)
+                self.assertTrue(rep["summary"]["blocked"])
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_geometry_rules(self):
+        from lceda_sim_agent import dfm
+        tmp = tempfile.mkdtemp(prefix="dfm_")
+        try:
+            fab, pcb_res = self._fixture(tmp)
+            pcb_res["inspect"] = dict(pcb_res["inspect"])
+            pcb_res["inspect"]["lines"] = [{"net": "A", "width": 4, "x1": 100, "y1": 100, "x2": 300, "y2": 100}]
+            pcb_res["inspect"]["pads"] = [{"ref": "R1", "num": "1", "net": "A", "x": 2, "y": 100, "w": 30, "h": 30, "rotation": 0}]
+            rep = dfm.evaluate(fab, "auto_demo", pcb_res)
+            by = {c["id"]: c for c in rep["checks"]}
+            self.assertEqual(by["min_trace"]["status"], "fail")
+            self.assertEqual(by["copper_edge"]["status"], "fail")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_report_section_and_ui(self):
+        from lceda_sim_agent import report as rpt
+        rep = {"summary": {"pass": 3, "warn": 1, "fail": 0, "info": 1},
+               "rules": {"process": "JLC 1-2 layer"},
+               "checks": [{"category": "制造文件", "label": "Gerber 光绘文件", "status": "pass", "detail": "层齐全"},
+                          {"category": "几何/工艺", "label": "GND 铺铜", "status": "warn", "detail": "未铺铜"}]}
+        md = rpt.render({"title": "demo", "case": "auto_demo", "requirement": "demo", "items": [],
+                         "base_metrics": {}, "after_metrics": {}, "optimized": False, "base_passed": True,
+                         "after_passed": True, "base_constraints": [], "constraints": [], "charts": {},
+                         "bom": [], "cautions": [], "verify": None, "pcb": None, "dfm": rep})
+        self.assertIn("## 9. 下单前自检（DFM）", md)
+        self.assertIn("GND 铺铜", md)
+        js = open(os.path.join(ROOT, "web", "app.js"), encoding="utf-8").read()
+        self.assertIn("dfmHTML", js)
+        html = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read()
+        self.assertIn("制造包", html)
+
+    def test_design_warnings(self):
+        from lceda_sim_agent import designflow
+        obj = {"name": "demo", "title": "demo", "description": "", "requirements": {},
+               "cautions": [], "parts": [{"ref": "R1", "kind": "R", "value": "10k", "package": "0402"},
+                                          {"ref": "U1", "kind": "custom", "value": "NE555"}],
+               "nets": {"R1": {"1": "A", "2": "B"}, "U1": {"1": "A", "2": "B", "3": "C", "4": "D", "5": "E", "6": "F", "7": "G", "8": "VCC"}},
+               "sources": [{"ref": "VCC", "pos": "VCC", "neg": "0", "spec": "DC 5"}],
+               "analyses": ["tran"], "measures": {"m": {"analysis": "tran", "fn": "mean", "vector": "A"}},
+               "constraints": ["abs(vcc_mean) > 0"], "models": {"U1": {"model": "NE555", "pins": ["1", "2", "3", "4", "5", "6", "7", "8"], "text": ".subckt NE555 1 2 3 4 5 6 7 8\nR1 1 2 1k\n.ends"}}}
+        out = designflow._sanitize(obj, "demo")
+        ws = out.get("design_warnings") or []
+        self.assertTrue(any("0402" in w for w in ws), ws)
+        self.assertTrue(any("search" in w for w in ws), ws)
+
+    def test_regression_script_list(self):
+        import subprocess
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "regression.py"), "--list"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("inv_amp_5v", r.stdout)
+        self.assertIn("sk_lpf_650", r.stdout)
+
+
 class TestFabPackage(unittest.TestCase):
     def test_pack_and_attach_report(self):
         import zipfile
