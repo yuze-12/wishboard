@@ -47,6 +47,7 @@ EXAMPLES = [
     "用 NE5532 做一个两级同相放大电路，总增益 4 倍，±12V 供电，带宽至少 200kHz，输入 1V 峰值时输出 ±4V 峰值不失真，直流失调小于 50mV，输出接 47Ω 隔离电阻和 10kΩ 负载",
     "用 NE5532 设计一个二阶带通滤波器，中心频率 20kHz，Q=10，中心增益 1.0，±12V 供电",
     "用 NE5532 设计一个 Sallen-Key 二阶低通滤波器，−3dB 截止频率约 650Hz，通带增益 1.0，±12V 供电",
+    "用 NE5532 设计一个反相一阶有源低通滤波器：通带（100Hz）增益 2 倍，-3dB 截止频率 1kHz，±12V 供电；输入 0.5V 峰值 1kHz 正弦时输出不削顶，直流失调小于 50mV（下拉框选「AI 自由设计」）",
 ]
 
 
@@ -255,6 +256,10 @@ class Handler(BaseHTTPRequestHandler):
                 if not text:
                     return self._send(400, {"error": "requirement is empty"})
                 case_hint = body.get("case") or None
+                design_mode = body.get("design") or "auto"
+                if case_hint == "__design__":
+                    design_mode = "force"
+                    case_hint = None
                 if case_hint and case_hint not in reqspec.TEMPLATES:
                     case_hint = None
                 with _LOCK:
@@ -268,7 +273,7 @@ class Handler(BaseHTTPRequestHandler):
                 def worker():
                     try:
                         af.run_agent(text, CASES_DIR, RUNS_DIR, case_hint=case_hint, use_llm=True,
-                                     log=lambda *a, **k: None, run_id=rid)
+                                     log=lambda *a, **k: None, run_id=rid, design=design_mode)
                     finally:
                         with _LOCK:
                             _BUSY.discard(rid)

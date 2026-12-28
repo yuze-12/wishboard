@@ -41,7 +41,8 @@ def run_sim_case(case_id: str, cases_dir: str, runs_dir: str, spec_name: str = "
     with open(spec_path, encoding="utf-8") as f:
         spec = json.load(f)
     ir = build_ir(case_id, netlist_text) if netlist_text is not None else load_ir(case_dir, case_id)
-    mapping = map_ir(ir)
+    device_models = spec.get("device_models") or None
+    mapping = map_ir(ir, device_models=device_models)
     if params:
         from .engine import with_params
         mapping = with_params(mapping, params)
@@ -50,13 +51,22 @@ def run_sim_case(case_id: str, cases_dir: str, runs_dir: str, spec_name: str = "
     ts = time.strftime("%Y%m%d_%H%M%S")
     run_dir = os.path.join(runs_dir, "sim", f"{case_id}_{ts}" + (("_" + tag) if tag else ""))
     os.makedirs(run_dir, exist_ok=True)
+    libs = lib_paths()
+    if device_models:
+        tmp = os.path.join(run_dir, "design_models.lib")
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            for dm in device_models.values():
+                f.write((dm.get("text") or "").rstrip() + "\n")
+        libs = libs + [tmp]
+    sources = spec.get("sources") or None
     run_info: Dict[str, Any] = {}
     data: Dict[str, Any] = {}
     for a in analyses:
         vecs = sorted({f"v({str(v.get('vector') or 'out').lower()})"
                        for v in measures.values() if v.get("analysis") == a}) or ["v(out)"]
-        deck = generate_deck(ir, mapping, a, f"{a}.csv", vecs, lib_paths=lib_paths(), title=case_id,
-                             cmd=(spec.get("ac_cmd") if a == "ac" else None))
+        cmd = spec.get("ac_cmd") if a == "ac" else (spec.get("tran_cmd") if a == "tran" else None)
+        deck = generate_deck(ir, mapping, a, f"{a}.csv", vecs, sources=sources, lib_paths=libs,
+                             title=case_id, cmd=cmd)
         res = run_deck(deck, run_dir, timeout=180)
         run_info[a] = {k: v for k, v in res.items() if k != "log_tail"}
         if not res.get("ok"):

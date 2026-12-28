@@ -38,10 +38,10 @@
         <textarea id="req" placeholder="例如：用 NE5532 做一个两级同相放大电路，总增益 4 倍，±12V 供电，带宽至少 200kHz，输出 ±4V 峰值不失真，直流失调小于 50mV……"></textarea>
         <div class="chips" id="examples"></div>
         <div class="row between">
-          <select id="caseSel" class="select"><option value="">自动匹配电路模板（3 个预置电路）</option></select>
+          <select id="caseSel" class="select"><option value="">自动匹配电路模板（3 个预置电路）</option><option value="__design__">AI 自由设计（任意电路：设计→建图→仿真迭代）</option></select>
           <button id="btnRun" class="btn primary">开始分析 <span class="arrow">→</span></button>
         </div>
-        <div class="hint" style="margin-top:8px">模板 = 预置好的电路工程（原理图 + 指标 + 优化配置）：目前只有 NE5532 两级放大 / 二阶带通 20k / Sallen-Key 低通 1k 三个；其它电路不会硬套模板，会提示无匹配。任意已有原理图出板请用下方「任意工程出 PCB」。</div>
+        <div class="hint" style="margin-top:8px">模板 = 预置好的电路工程（目前 3 个：NE5532 两级放大 / 二阶带通 20k / Sallen-Key 低通 1k）。需求不匹配模板时会自动走 <b>AI 自由设计</b>（LLM 设计电路 → 立创EDA 建图 → 仿真迭代到达标 → 报告 → 确认 → PCB）；也可在下拉框直接选「AI 自由设计」强制自由设计。</div>
       </div>
 
       <div class="card">

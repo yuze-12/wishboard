@@ -194,5 +194,70 @@ class TestLiveAgentRules(unittest.TestCase):
         self.assertEqual(rej["status"], "rejected")
 
 
+class TestDesignStage(unittest.TestCase):
+    def test_static_and_units(self):
+        from lceda_sim_agent import designflow
+        from lceda_sim_agent.models import map_ir
+        from lceda_sim_agent.netlist import build_ir
+        from lceda_sim_agent.spice import generate_deck
+        # synthetic Protel netlist -> IR -> inline subckt mapping -> deck
+        parts = [
+            {"ref": "U1", "kind": "opamp_dual", "value": "NE5532", "lcsc": "C7426", "mpn": "NE5532", "footprint": "SOIC-8"},
+            {"ref": "U9", "kind": "custom", "value": "MYCHIP", "lcsc": "C999", "mpn": "MYCHIP", "footprint": "DIP-8"},
+            {"ref": "R1", "kind": "R", "value": "10k", "lcsc": "C1", "mpn": "10k", "footprint": "R0603"},
+        ]
+        nets = {"U1": {"1": "OUT", "2": "INN", "3": "GND", "8": "VCC", "4": "VEE"},
+                "U9": {"1": "IN", "2": "OUT", "3": "GND", "4": "GND", "5": "GND", "6": "GND", "7": "GND", "8": "VCC"},
+                "R1": {"1": "IN", "2": "OUT"}}
+        text = designflow.synthetic_netlist(parts, nets)
+        ir = build_ir("t", text)
+        self.assertEqual({c["ref"] for c in ir["components"]}, {"U1", "U9", "R1"})
+        dm = {"U9": {"model": "MYCHIP", "pins": [str(i) for i in range(1, 9)],
+                     "text": ".subckt MYCHIP 1 2 3 4 5 6 7 8\nR1 1 2 1k\n.ends"}}
+        m = map_ir(ir, device_models=dm)
+        self.assertEqual(m["unmapped"], [])
+        kinds = {it["ref"]: it["kind"] for it in m["items"]}
+        self.assertEqual(kinds["U9"], "subckt")
+        self.assertEqual(kinds["U1"], "opamp_dual")
+        deck = generate_deck(ir, m, "tran", "tran.csv", ["v(out)"])
+        self.assertIn("XU9 IN OUT 0 0 0 0 0 VCC MYCHIP", deck)
+        # web + cli wiring
+        html = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read()
+        self.assertIn("__design__", html)
+        js = open(os.path.join(ROOT, "web", "app.js"), encoding="utf-8").read()
+        self.assertIn('id: "design"', js)
+        from lceda_sim_agent import cli
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            try:
+                cli.main(["agent", "--help"])
+            except SystemExit:
+                pass
+        self.assertIn("--design", buf.getvalue())
+
+    def test_live_design_case(self):
+        """Free-form LLM design -> fast sim -> LCEDA build -> real netlist verify (needs DEEPSEEK_API_KEY)."""
+        from lceda_sim_agent import designflow, reqspec
+        if not reqspec.available_provider():
+            self.skipTest("no LLM API key in environment")
+        import tempfile
+        cases = tempfile.mkdtemp(prefix="lceda_design_cases_")
+        runs = tempfile.mkdtemp(prefix="lceda_design_runs_")
+        req = ("用 NE5532 设计一个反相一阶有源低通滤波器：通带（100Hz）增益 2 倍，"
+               "-3dB 截止频率 1kHz，±12V 供电；输入 0.5V 峰值 1kHz 正弦时输出不削顶，直流失调小于 50mV。")
+        d = designflow.design_case(req, cases, runs, use_llm=True, max_iter=4, log=lambda *a, **k: None)
+        self.assertTrue(d["case"].startswith("auto_"))
+        self.assertGreaterEqual(len(d["iterations"]), 1)
+        self.assertTrue(d["iterations"][-1].get("all_ok"), d["iterations"][-1])
+        self.assertTrue(os.path.isfile(os.path.join(cases, d["case"], "netlist.net")))
+        self.assertTrue(os.path.isfile(os.path.join(cases, d["case"], "spec.json")))
+        self.assertTrue(os.path.isfile(os.path.join(cases, d["case"], "case.json")))
+        from lceda_sim_agent.simrun import run_sim_case
+        res = run_sim_case(d["case"], cases, runs, spec_name=d["spec_path"], tag="test_real")
+        self.assertTrue(res["passed"], res.get("constraints"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -240,7 +240,7 @@ def cmd_agent(args):
         if not args.text:
             raise SystemExit("agent run needs a requirement text")
         res = af.run_agent(args.text, CASES_DIR, RUNS_DIR, case_hint=args.case,
-                           use_llm=not args.no_llm, log=quiet)
+                           use_llm=not args.no_llm, log=quiet, design=getattr(args, "design", "auto"))
         if args.auto_approve and res.get("status") == "waiting_approval":
             res = af.resume_agent(res["run_id"], CASES_DIR, RUNS_DIR, approve=True, log=quiet)
         if args.json:
@@ -477,6 +477,8 @@ def main(argv=None):
     sp.add_argument("--no-llm", action="store_true", help="use rule-based requirement parsing")
     sp.add_argument("--auto-approve", action="store_true", help="resume immediately after the report")
     sp.add_argument("--reject", action="store_true", help="reject a waiting_approval run")
+    sp.add_argument("--design", choices=["auto", "force", "off"], default="auto",
+                    help="free-form AI design: auto (when no template matches), force, or off")
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(fn=cmd_agent)
 

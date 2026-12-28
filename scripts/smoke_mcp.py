@@ -54,7 +54,9 @@ def main():
         g = call(3, "sim_guide")
         print("guide: cases", [c["case"] for c in g["cases"]], "flows",
               [f["name"] for f in g["flows"]], "recipes", len(g["recipes"]))
-        assert len(g["cases"]) == 3 and len(g["recipes"]) >= 8
+        gcases = [c["case"] for c in g["cases"]]
+        assert all(x in gcases for x in ("c1_ne5532_amp", "c2_bpf_20k", "c3_sk_lpf_1k"))
+        assert len(g["recipes"]) >= 8
 
         lc = call(4, "list_cases")
         by = {c["case"]: c for c in lc["cases"]}

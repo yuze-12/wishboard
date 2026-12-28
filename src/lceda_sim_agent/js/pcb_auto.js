@@ -14,14 +14,18 @@ const pcbUuid = boardInfo.pcb.uuid;
 const tabId = await eda.dmt_EditorControl.openDocument(pcbUuid);
 await eda.dmt_EditorControl.waitForDocumentReady(tabId);
 
+// Always sync schematic -> PCB (a rebuilt / re-designed schematic must not leave stale PCB parts behind)
 let comps = await eda.pcb_PrimitiveComponent.getAll();
 let imported = false;
-if (!comps || comps.length === 0) {
+try {
   imported = await eda.pcb_Document.importChanges(undefined, true);
-  if (!imported) throw new Error('importChanges failed (schematic empty or has errors)');
-  await new Promise(r => eda.sys_Timer.setTimeoutTimer('w', 1500, r));
-  comps = await eda.pcb_PrimitiveComponent.getAll();
+} catch (e) {
+  imported = false;
 }
+if (imported) {
+  await new Promise(r => eda.sys_Timer.setTimeoutTimer('w', 1500, r));
+}
+comps = await eda.pcb_PrimitiveComponent.getAll();
 if (!comps || comps.length === 0) {
   throw new Error('no components on PCB after importChanges: check that every schematic part has a footprint');
 }

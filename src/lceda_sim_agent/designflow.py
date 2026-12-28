@@ -1,0 +1,633 @@
+# -*- coding: utf-8 -*-
+"""Free-form AI circuit design stage for lceda-sim-agent.
+
+requirement text -> LLM proposes a complete design (parts + nets + sources + measures + constraints)
+-> resolve LCSC parts -> fast ngspice check on a synthetic Protel netlist -> on failure feed metrics /
+errors back to the LLM -> revise -> repeat -> once constraints pass: build the real LCEDA project
+(place LCSC parts + wire nets + NC + ERC + export netlist/BOM) and re-verify on the exported netlist.
+
+The result is a normal case directory `cases/auto_<slug>/` (case.json / spec.json / netlist.net /
+bom.csv / project/) that the existing agent pipeline (sim_base -> report -> approval -> verify -> pcb)
+can consume unchanged.
+
+Public API:
+  design_case(requirement, cases_dir, runs_dir, run_dir=None, use_llm=True, max_iter=4, log=print)
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import time
+from typing import Any, Dict, List, Optional, Tuple
+
+import requests
+
+from . import apply as ap
+from . import reqspec
+from .lceda import Lceda
+from .netlist import parse_value
+from .simrun import run_sim_case
+from .util import dump_json
+
+# 已知可仿真器件（值/MPN -> LCSC、仿真模型 MPN、封装）——其余器件走搜索 + 内联子电路模型
+KNOWN_OPAMPS = {
+    "NE5532": {"lcsc": "C7426", "mpn": "NE5532", "footprint": "SOIC-8", "kind": "opamp_dual"},
+    "TL072": {"lcsc": "C529228", "mpn": "TL072", "footprint": "SOP-8", "kind": "opamp_dual"},
+}
+
+EXAMPLE = {
+    "name": "inv_lpf_1k",
+    "title": "NE5532 反相一阶有源低通（增益 2，fc 1kHz）",
+    "description": "NE5532 单位 A 构成反相一阶低通：R1=10k 输入，RF=20k 与 CF=7.96nF 并联反馈，通带增益 -RF/R1=-2（幅度 2），fc=1/(2π·RF·CF)=1kHz；单位 B 不用。",
+    "requirements": {"gain": "2 @100Hz", "fc": "1kHz", "supply": "+/-12V", "offset": "<50mV"},
+    "cautions": ["去耦电容靠近 U1 电源脚", "输入幅度 0.5V 峰值时输出约 0.7V 峰值，不削顶"],
+    "parts": [
+        {"ref": "U1", "kind": "opamp_dual", "value": "NE5532"},
+        {"ref": "R1", "kind": "R", "value": "10k", "package": "0603"},
+        {"ref": "RF", "kind": "R", "value": "20k", "package": "0603"},
+        {"ref": "CF", "kind": "C", "value": "7.96nF", "package": "0603"},
+        {"ref": "RL", "kind": "R", "value": "10k", "package": "0603"},
+    ],
+    "nets": {
+        "U1": {"1": "OUT", "2": "INN", "3": "GND", "8": "VCC", "4": "VEE"},
+        "R1": {"1": "IN", "2": "INN"},
+        "RF": {"1": "INN", "2": "OUT"},
+        "CF": {"1": "INN", "2": "OUT"},
+        "RL": {"1": "OUT", "2": "GND"},
+    },
+    "sources": [
+        {"ref": "VCC", "pos": "VCC", "neg": "0", "spec": "DC 12"},
+        {"ref": "VEE", "pos": "VEE", "neg": "0", "spec": "DC -12"},
+        {"ref": "VIN", "pos": "IN", "neg": "0", "spec": "DC 0 AC 1 SIN(0 0.5 1k)"},
+    ],
+    "analyses": ["ac", "tran"],
+    "measures": {
+        "gain_100": {"analysis": "ac", "vector": "OUT", "fn": "gain_at", "freq": 100},
+        "gain_1k": {"analysis": "ac", "vector": "OUT", "fn": "gain_at", "freq": 1000},
+        "fc_3db": {"analysis": "ac", "vector": "OUT", "fn": "fc_3db", "band": [10, 1e6]},
+        "vout_pp": {"analysis": "tran", "vector": "OUT", "fn": "pp", "window": [0.001, 0.003]},
+        "vout_mean": {"analysis": "tran", "vector": "OUT", "fn": "mean", "window": [0.001, 0.003]},
+        "vout_max": {"analysis": "tran", "vector": "OUT", "fn": "max", "window": [0.001, 0.003]},
+        "vout_min": {"analysis": "tran", "vector": "OUT", "fn": "min", "window": [0.001, 0.003]},
+        "clip": {"analysis": "tran", "vector": "OUT", "fn": "clip_frac", "level": 10.5, "window": [0.001, 0.003]},
+    },
+    "constraints": ["gain_100 >= 1.9 and gain_100 <= 2.1", "fc_3db >= 900 and fc_3db <= 1100",
+                    "vout_pp >= 1.3 and vout_pp <= 1.6", "abs(vout_mean) <= 0.05", "clip <= 0.0"],
+}
+
+SYSTEM_PROMPT = """你是资深模拟电路设计工程师，要把用户的自然语言需求变成一份可直接仿真、建图、出 PCB 的电路设计。
+只输出一个 JSON 对象（不要 markdown 代码块、不要解释文字），结构：
+{{name, title, description, requirements, cautions, parts, nets, sources, analyses, measures, constraints, models?}}
+
+一、parts（器件清单）
+- 每个器件：{{"ref","kind","value","package"?,"lcsc"?,"search"?,"model"?}}
+- 已验证可直接仿真的器件（推荐）：
+  * kind "R"/"C"/"L"：value 用 10k / 4.7k / 100nF / 10nF / 10uH 等（不带 Ω/F/H 后缀也可），package 默认 "0603"；
+    值尽量取 E24/E96 标准值（立创库能搜到）；理论算出 7.96nF 这类非标值时，改用 8.2nF 或用两个标准值并联/串联，不要直接写非标值；
+  * kind "opamp_dual"：value "NE5532" 或 "TL072"（双运放，引脚：1=OUTA 2=INA- 3=INA+ 4=V- 5=INB+ 6=INB- 7=OUTB 8=V+）；不用的单元不要连引脚（会自动 NC）；
+  * kind "opamp_single"：value "OP07"（单运放，引脚：2=IN- 3=IN+ 4=V- 6=OUT 7=V+）。
+- 其它任意器件（NE555、比较器、三极管、MOS、专用 IC 等）：kind 写 "custom"，value 写型号，search 写立创搜索词（如 "NE555 DIP-8" 或 "1N4148 SOD-123"），
+  并在顶层 models 里给出 SPICE 子电路：{{"U2": {{"model": "NE555", "pins": ["1","2","3","4","5","6","7","8"], "text": ".subckt NE555 1 2 3 4 5 6 7 8\\n...\\n.ends"}}}}
+  要求：pins 按子电路端口顺序列出器件引脚号；text 里 .subckt 的端口顺序与 pins 一致；器件必须是立创库真实存在的料号（search 能搜到）。
+  没有可靠模型时优先用上面的运放/阻容感实现同等功能。
+
+二、nets（连接表）：{{"REF": {{"引脚号": "网络名"}}}}，引脚号是字符串；每个器件的每个已用引脚都要列出。
+  供电网络名用大写 VCC / VEE / GND / VOUT 等，信号网络用大写字母数字；GND 表示地（仿真里映射到 0）。
+
+三、sources（仿真电源/激励，仅用于仿真，不占 PCB 器件）：
+  [{{"ref":"VCC","pos":"VCC","neg":"0","spec":"DC 12"}}, {{"ref":"VEE","pos":"VEE","neg":"0","spec":"DC -12"}},
+   {{"ref":"VIN","pos":"IN","neg":"0","spec":"DC 0 AC 1 SIN(0 0.5 1k)"}}]
+  - AC 幅值必须为 1（这样 AC 指标直接等于增益）；瞬态输入幅度在 SIN(0 VIN FREQ) 里设，VIN 取期望输出峰峰值的一半；
+  - 单电源设计就用一个 VCC 源 + 偏置网络（如 VCC/2 分压）。
+
+四、analyses / measures / constraints
+- analyses: ["ac","tran"]（可只用一个）。
+- measures: 指标名 → {{"analysis","vector","fn",...参数}}；vector 写节点名（如 "OUT"，会自动加 v()）。
+  可用 fn：AC: gain_at{{freq}}(线性幅度), db_at{{freq}}, phase_at{{freq}}, peak_gain/peak_db/peak_freq/fc_3db/bw3db{{band:[lo,hi]}}, value_at{{freq}}；
+  TRAN: value_at{{t}}, mean, rms, pp, amplitude, min, max, clip_frac{{level}}, 可选 window:[t0,t1]（默认最后 20%）。
+  clip_frac 的 level 取输出轨限（±12V 运放取 10.5，单电源 5V 运放取 3.5）。
+  注意：TRAN 的 window 必须覆盖整数个信号周期（1kHz → window 取 [0.001,0.003] 等 1ms 的整数倍），否则 mean/rms 会混入半周期残余造成假失调。
+- constraints: Python 风格布尔表达式数组（可用 abs()/min()/max()），必须覆盖用户需求里所有可量化指标（增益/带宽/截止频率/Q/输出幅度/失调/不削顶/占空比等）。
+- 可选的 ac_cmd / tran_cmd：如 "ac dec 200 10 1Meg"、"tran 1u 3m"（默认 ac dec 100 10 10Meg、tran 1u 3m）。
+- 不要为了过关放宽约束；约束必须来自用户需求。
+
+五、迭代
+若用户消息给出上一轮的仿真指标 / 未通过约束 / 错误（含建图失败、搜索不到料号等），请针对性修改（值、参数、拓扑、模型、分析或约束写法），输出完整的新 JSON。
+
+示例（仅示意结构，内容按用户需求重新设计）：
+{example}
+"""
+
+
+# --------------------------------------------------------------------------- LLM
+def _extract_json(text: str) -> Optional[Any]:
+    if not text:
+        return None
+    s = text.strip()
+    m = re.search(r"```(?:json)?\s*(.*?)```", s, re.S)
+    if m:
+        s = m.group(1).strip()
+    try:
+        return json.loads(s)
+    except Exception:
+        pass
+    i, j = s.find("{"), s.rfind("}")
+    if i >= 0 and j > i:
+        try:
+            return json.loads(s[i:j + 1])
+        except Exception:
+            return None
+    return None
+
+
+def _chat_json(messages: List[Dict[str, str]], timeout: int = 150) -> Dict[str, Any]:
+    prov = reqspec.available_provider()
+    if not prov:
+        raise RuntimeError("no LLM API key in environment (set DEEPSEEK_API_KEY etc.)")
+    payload: Dict[str, Any] = {
+        "model": prov["model"], "messages": messages, "temperature": 0.2,
+        "max_tokens": 6000, "response_format": {"type": "json_object"},
+    }
+    last = None
+    for attempt in range(3):
+        try:
+            r = requests.post(prov["base_url"].rstrip("/") + "/chat/completions",
+                              headers={"Authorization": "Bearer " + prov["key"], "Content-Type": "application/json"},
+                              json=payload, timeout=timeout)
+            if r.status_code == 200:
+                content = r.json()["choices"][0]["message"]["content"]
+                obj = _extract_json(content)
+                if isinstance(obj, dict):
+                    obj["_model"] = f"{prov['provider']}:{prov['model']}"
+                    return obj
+                last = f"LLM returned non-JSON: {content[:200]!r}"
+            else:
+                last = f"HTTP {r.status_code}: {r.text[:200]}"
+                if r.status_code == 400 and "response_format" in payload:
+                    payload.pop("response_format", None)
+                    continue
+        except Exception as e:  # noqa: BLE001
+            last = f"{type(e).__name__}: {e}"
+        if attempt < 2:
+            time.sleep(1.5 * (attempt + 1))
+    raise RuntimeError(f"LLM call failed ({prov['provider']}:{prov['model']}): {last}")
+
+
+# --------------------------------------------------------------------------- schema
+def _slug(text: str) -> str:
+    s = re.sub(r"[^0-9A-Za-z_]+", "_", text or "").strip("_").lower()
+    return s[:32] or "circuit"
+
+
+def _kind_of(part: Dict[str, Any]) -> str:
+    k = str(part.get("kind") or "").strip()
+    if k in ("R", "C", "L", "opamp_dual", "opamp_single", "custom"):
+        return k
+    ref = str(part.get("ref") or "").upper()
+    val = str(part.get("value") or "").upper()
+    if ref.startswith("R"):
+        return "R"
+    if ref.startswith("C"):
+        return "C"
+    if ref.startswith("L"):
+        return "L"
+    if any(val.startswith(x) for x in ("NE5532", "TL072", "TL082", "LM358", "LM2904")):
+        return "opamp_dual"
+    if val.startswith("OP07"):
+        return "opamp_single"
+    return "custom"
+
+
+def _sanitize(obj: Dict[str, Any], requirement: str) -> Dict[str, Any]:
+    obj = dict(obj or {})
+    name = _slug(obj.get("name") or "circuit")
+    if name.startswith("auto_"):
+        name = name[5:]
+    obj["name"] = name
+    obj["title"] = str(obj.get("title") or name)
+    obj["description"] = str(obj.get("description") or "")
+    obj["requirements"] = obj.get("requirements") if isinstance(obj.get("requirements"), dict) else {}
+    obj["cautions"] = [str(x) for x in (obj.get("cautions") or []) if str(x).strip()]
+    parts = obj.get("parts")
+    if not isinstance(parts, list) or not parts:
+        raise ValueError("parts is empty")
+    out_parts: List[Dict[str, Any]] = []
+    seen = set()
+    for i, p in enumerate(parts):
+        if not isinstance(p, dict):
+            raise ValueError(f"parts[{i}] is not an object")
+        ref = str(p.get("ref") or "").strip().upper()
+        if not ref:
+            raise ValueError(f"parts[{i}] has no ref")
+        if ref in seen:
+            raise ValueError(f"duplicate ref {ref}")
+        seen.add(ref)
+        kind = _kind_of(p)
+        q = dict(p)
+        q["ref"] = ref
+        q["kind"] = kind
+        q["value"] = str(q.get("value") or "").strip()
+        if kind in ("R", "C", "L"):
+            q["package"] = str(q.get("package") or "0603")
+            if not q["value"]:
+                raise ValueError(f"{ref}: value is required")
+        elif kind in ("opamp_dual", "opamp_single"):
+            if not q["value"]:
+                raise ValueError(f"{ref}: opamp value is required")
+        elif kind == "custom":
+            if not q["value"]:
+                raise ValueError(f"{ref}: custom part needs a value/part number")
+        out_parts.append(q)
+    obj["parts"] = out_parts
+    refs = {p["ref"] for p in out_parts}
+
+    nets = obj.get("nets")
+    if not isinstance(nets, dict) or not nets:
+        raise ValueError("nets is empty")
+    out_nets: Dict[str, Dict[str, str]] = {}
+    for ref, pins in nets.items():
+        ref = str(ref).strip().upper()
+        if ref not in refs:
+            raise ValueError(f"nets refers to unknown part {ref}")
+        if not isinstance(pins, dict):
+            raise ValueError(f"nets[{ref}] must be an object pin->net")
+        m: Dict[str, str] = {}
+        for pin, net in pins.items():
+            net = str(net or "").strip()
+            if net:
+                m[str(pin).strip()] = net
+        if m:
+            out_nets[ref] = m
+    missing = refs - set(out_nets)
+    if missing:
+        raise ValueError("parts without any net: " + ", ".join(sorted(missing)))
+    obj["nets"] = out_nets
+
+    sources = obj.get("sources")
+    if not isinstance(sources, list) or not sources:
+        raise ValueError("sources is missing (need simulation supplies/input, e.g. VCC/VEE/VIN)")
+    out_src = []
+    for s in sources:
+        if not isinstance(s, dict) or not s.get("ref") or not s.get("pos") or not s.get("spec"):
+            raise ValueError("each source needs ref/pos/neg/spec")
+        out_src.append({"ref": str(s["ref"]), "pos": str(s["pos"]), "neg": str(s.get("neg") or "0"),
+                        "spec": str(s["spec"])})
+    obj["sources"] = out_src
+
+    analyses = obj.get("analyses") or ["ac", "tran"]
+    analyses = [a for a in analyses if a in ("ac", "tran")]
+    if not analyses:
+        raise ValueError("analyses must include ac and/or tran")
+    obj["analyses"] = analyses
+    measures = obj.get("measures")
+    if not isinstance(measures, dict) or not measures:
+        raise ValueError("measures is missing")
+    for mname, m in measures.items():
+        if not isinstance(m, dict) or m.get("analysis") not in analyses or not m.get("fn"):
+            raise ValueError(f"measure {mname} needs analysis ({analyses}) and fn")
+    obj["measures"] = measures
+    cons = obj.get("constraints")
+    if not isinstance(cons, list) or not cons:
+        raise ValueError("constraints must be a non-empty list")
+    obj["constraints"] = [str(x) for x in cons]
+
+    # inline SPICE models for custom parts
+    models_in = obj.get("models") if isinstance(obj.get("models"), dict) else {}
+    dm: Dict[str, Any] = {}
+    for p in out_parts:
+        if p["kind"] != "custom":
+            continue
+        m = p.get("model") or models_in.get(p["ref"]) or models_in.get(p["value"])
+        if not isinstance(m, dict) or not m.get("model") or not m.get("pins") or not m.get("text"):
+            raise ValueError(f"{p['ref']}: custom part needs model {{name, pins, text}} (SPICE .subckt) in models")
+        dm[p["ref"]] = {"model": str(m["model"]), "pins": [str(x) for x in m["pins"]], "text": str(m["text"])}
+    obj["device_models"] = dm
+    obj["_requirement"] = requirement
+    return obj
+
+
+# --------------------------------------------------------------------------- LCSC resolve
+def _pick_candidate(query: str, cands: List[Dict[str, Any]], package: str = "") -> Optional[Dict[str, Any]]:
+    good = [c for c in (cands or []) if c.get("lcsc") and c.get("footprint")]
+    if not good:
+        return None
+    if package:
+        pk = package.upper()
+        for c in good:
+            if pk in str(c.get("footprint", "")).upper():
+                return c
+    return good[0]
+
+
+def resolve_parts(parts: List[Dict[str, Any]], log=print) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """Fill lcsc/footprint/mpn/description for every part; returns (parts, unresolved messages)."""
+    unresolved: List[str] = []
+    queries: List[str] = []
+    for p in parts:
+        if p.get("lcsc"):
+            p.setdefault("footprint", p.get("footprint") or "")
+            p.setdefault("mpn", p.get("mpn") or p["value"])
+            continue
+        val = p["value"].upper()
+        if p["kind"] in ("opamp_dual", "opamp_single"):
+            for k, info in KNOWN_OPAMPS.items():
+                if val.startswith(k):
+                    p.update({"lcsc": info["lcsc"], "mpn": info["mpn"], "footprint": info["footprint"]})
+                    break
+            if p.get("lcsc"):
+                continue
+        if p["kind"] in ("R", "C", "L"):
+            q = f"{p['value']} {p.get('package') or '0603'}"
+        elif p.get("search"):
+            q = str(p["search"])
+        else:
+            q = p["value"]
+        p["_query"] = q
+        if q not in queries:
+            queries.append(q)
+    if queries:
+        lc = Lceda()
+        sid = None
+        try:
+            sid = lc.open(None, headless=True)
+            res = lc.invoke_file(sid, "probe_search.js", {"queries": queries, "limit": 8}, timeout_ms=240000)
+        finally:
+            if sid:
+                lc.close(sid, destroy=True)
+    else:
+        res = {}
+    for p in parts:
+        if p.get("lcsc"):
+            continue
+        q = p.pop("_query", "")
+        cands = res.get(q) if isinstance(res, dict) else None
+        if not isinstance(cands, list):
+            unresolved.append(f"{p['ref']}（{p['value']}）：立创库搜索失败或未初始化（{cands}）")
+            continue
+        c = _pick_candidate(q, cands, p.get("package") or "")
+        if not c:
+            unresolved.append(f"{p['ref']}（{p['value']}，搜索词 {q!r}）：立创库没有搜到带封装的器件")
+            continue
+        p["lcsc"] = c["lcsc"]
+        p["footprint"] = c.get("footprint") or ""
+        p["mpn"] = c.get("name") or p["value"]
+        p["description"] = c.get("description") or ""
+    return parts, unresolved
+
+
+# --------------------------------------------------------------------------- netlist / case
+def synthetic_netlist(parts: List[Dict[str, Any]], nets: Dict[str, Dict[str, str]]) -> str:
+    """Protel2-style netlist from design parts+nets (fast path before the real LCEDA build)."""
+    lines: List[str] = []
+    for p in parts:
+        lines += ["[", "DESIGNATOR", p["ref"],
+                  "Manufacturer Part", str(p.get("mpn") or p.get("value") or ""),
+                  "Supplier Part", str(p.get("lcsc") or ""),
+                  "Footprint", str(p.get("footprint") or ""),
+                  "Value", str(p.get("value") or ""),
+                  "Description", str(p.get("description") or ""), "]"]
+    netmap: Dict[str, List[str]] = {}
+    for ref, pins in nets.items():
+        for pin, net in pins.items():
+            netmap.setdefault(str(net), []).append(f"{ref}-{pin} {ref}{pin} Passive")
+    for net, members in netmap.items():
+        lines += ["(", net] + members + [")"]
+    return "\n".join(lines) + "\n"
+
+
+def _expand_placements(parts: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """parts -> LCEDA placement entries (dual opamps get unit 1 + unit 2 at separate grid slots)."""
+    slots: List[Tuple[str, str, int]] = []
+    for p in parts:
+        if p["kind"] == "opamp_dual":
+            slots.append((p["ref"], p["lcsc"], 1))
+            slots.append((p["ref"], p["lcsc"], 2))
+        else:
+            slots.append((p["ref"], p["lcsc"], 1))
+    out = []
+    for i, (ref, lcsc, unit) in enumerate(slots):
+        col, row = i % 4, i // 4
+        e: Dict[str, Any] = {"ref": ref, "lcsc": lcsc, "x": 400 + col * 220, "y": 180 + row * 170, "unit": unit}
+        out.append(e)
+    return out
+
+
+def build_case_project(case: Dict[str, Any], cases_dir: str, log=print) -> Dict[str, Any]:
+    """Create/rebuild the LCEDA project for a designed case and export netlist.net + bom.csv."""
+    case_id = case["id"]
+    case_dir = os.path.join(cases_dir, case_id)
+    os.makedirs(case_dir, exist_ok=True)
+    eprj = ap.eprj_path(case)
+    existing = os.path.exists(eprj)
+    lc = Lceda()
+    sid = None
+    try:
+        sid = lc.open(eprj if existing else None, headless=True)
+        if existing:
+            lc.activate(sid, timeout_ms=120000)
+            clear = lc.invoke_file(sid, "clear_schematic.js")
+        else:
+            clear = {"create": lc.invoke_file(sid, "create_project.js", {
+                "friendly": case["friendly"], "name": case["name"],
+                "description": case.get("description", ""),
+            }, timeout_ms=180000)}
+        placed = lc.invoke_file(sid, "place_components.js", {"parts": case["parts"]}, timeout_ms=240000)
+        wired = lc.invoke_file(sid, "wire_nets.js", {"nets": case["nets"], "len": 30}, timeout_ms=180000)
+        wired_pins = {ref: [str(p) for p in pins.keys()] for ref, pins in case["nets"].items()}
+        nc = lc.invoke_file(sid, "nc_pins.js", {"wired": wired_pins}, timeout_ms=120000)
+        lc.save(sid)
+        erc = lc.invoke_file(sid, "check_erc.js", timeout_ms=120000)
+        nl = lc.invoke_file(sid, "export_netlist.js", {"name": case_id}, timeout_ms=120000)
+        bom = lc.invoke_file(sid, "export_bom.js", {"name": "BOM"}, timeout_ms=120000)
+    finally:
+        if sid:
+            lc.close(sid, destroy=True)
+    with open(os.path.join(case_dir, "netlist.net"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(nl.get("text") or "")
+    with open(os.path.join(case_dir, "bom.csv"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(bom.get("text") or "")
+    summary = {"case": case_id, "steps": {"clear": clear, "place": {"count": placed.get("count")},
+                                           "wire": wired, "nc": nc, "erc": erc},
+               "netlist_chars": len(nl.get("text") or ""),
+               "bom_rows": max(0, len((bom.get("text") or "").strip().splitlines()) - 1)}
+    dump_json(os.path.join(case_dir, "build.json"), summary)
+    try:
+        src = ap.project_dir(case)
+        if os.path.isdir(src):
+            shutil.copytree(src, os.path.join(case_dir, "project"), dirs_exist_ok=True)
+    except Exception as e:  # noqa: BLE001
+        log(f"[design] project mirror skipped: {e}")
+    return summary
+
+
+# --------------------------------------------------------------------------- feedback
+def _feedback(it: int, metrics: Dict[str, Any], constraints: List[Dict[str, Any]], error: Optional[str]) -> str:
+    lines = [f"第 {it} 轮验证未通过。"]
+    if error:
+        lines.append("错误：" + error)
+    if constraints:
+        lines.append("约束检查：")
+        for c in constraints:
+            ok = "PASS" if c.get("passed") else "FAIL"
+            lines.append(f"- {c.get('expr')} -> {ok}")
+    if metrics:
+        slim = {k: (round(v, 6) if isinstance(v, (int, float)) else v) for k, v in metrics.items()}
+        lines.append("实测指标：" + json.dumps(slim, ensure_ascii=False))
+    lines.append("请分析原因并修正设计（可改元件值/拓扑/模型/分析设置），使全部约束通过；只输出完整的新 JSON，不要解释。")
+    return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------- main
+def design_case(requirement: str, cases_dir: str, runs_dir: str, run_dir: Optional[str] = None,
+                use_llm: bool = True, max_iter: int = 4, log=print) -> Dict[str, Any]:
+    """Free-form design loop -> creates cases/auto_<slug>/ ready for the existing agent pipeline."""
+    t0 = time.time()
+    req = (requirement or "").strip()
+    if not req:
+        raise ValueError("requirement is empty")
+    if not use_llm:
+        raise RuntimeError("free-form design needs an LLM (use_llm=True)")
+    system = SYSTEM_PROMPT.format(example=json.dumps(EXAMPLE, ensure_ascii=False))
+    messages: List[Dict[str, str]] = [
+        {"role": "system", "content": system},
+        {"role": "user", "content": "需求：" + req},
+    ]
+    history: List[Dict[str, Any]] = []
+    final_obj: Optional[Dict[str, Any]] = None
+    passed = False
+    last_error: Optional[str] = None
+
+    for it in range(1, max_iter + 1):
+        log(f"[design] iteration {it}/{max_iter}: asking LLM for a circuit design ...")
+        try:
+            obj = _chat_json(messages)
+        except Exception as e:  # noqa: BLE001
+            last_error = f"LLM error: {e}"
+            history.append({"i": it, "error": last_error})
+            break
+        model = obj.pop("_model", None)
+        try:
+            obj = _sanitize(obj, req)
+        except Exception as e:  # noqa: BLE001
+            last_error = f"design schema error: {e}"
+            history.append({"i": it, "error": last_error})
+            log("[design] " + last_error)
+            messages.append({"role": "assistant", "content": json.dumps(obj, ensure_ascii=False)})
+            messages.append({"role": "user", "content": f"上一轮输出不合法：{e}。请修正后输出完整的新 JSON。"})
+            continue
+        # resolve LCSC ids
+        try:
+            parts, unresolved = resolve_parts(obj["parts"], log=lambda *a, **k: None)
+        except Exception as e:  # noqa: BLE001
+            last_error = f"part lookup error: {e}"
+            history.append({"i": it, "error": last_error})
+            log("[design] " + last_error)
+            messages.append({"role": "assistant", "content": json.dumps(obj, ensure_ascii=False)})
+            messages.append({"role": "user", "content": f"立创料号解析失败：{e}。请检查器件值/搜索词后输出完整的新 JSON。"})
+            continue
+        if unresolved:
+            last_error = "无法解析器件料号：" + "；".join(unresolved)
+            history.append({"i": it, "error": last_error})
+            log("[design] " + last_error)
+            messages.append({"role": "assistant", "content": json.dumps(obj, ensure_ascii=False)})
+            messages.append({"role": "user", "content": _feedback(it, {}, [], last_error)})
+            continue
+        obj["parts"] = parts
+
+        case_id = f"auto_{obj['name']}"
+        case: Dict[str, Any] = {
+            "id": case_id, "title": obj["title"], "friendly": f"Auto {case_id}", "name": obj["name"],
+            "description": obj["description"], "auto_designed": True,
+            "parts": _expand_placements(parts), "nets": obj["nets"],
+            "targets": obj["requirements"], "cautions": obj["cautions"],
+            "notes": "AI free-form design (lceda-sim-agent designflow)",
+        }
+        case_dir = os.path.join(cases_dir, case_id)
+        os.makedirs(case_dir, exist_ok=True)
+        dump_json(os.path.join(case_dir, "case.json"), case)
+        spec: Dict[str, Any] = {
+            "case": case_id, "analyses": obj["analyses"], "measures": obj["measures"],
+            "constraints": obj["constraints"], "sources": obj["sources"],
+        }
+        if obj.get("ac_cmd"):
+            spec["ac_cmd"] = obj["ac_cmd"]
+        if obj.get("tran_cmd"):
+            spec["tran_cmd"] = obj["tran_cmd"]
+        if obj.get("device_models"):
+            spec["device_models"] = obj["device_models"]
+        spec_path = os.path.join(case_dir, "spec.json")
+        dump_json(spec_path, spec)
+
+        # fast simulation on the synthetic netlist
+        metrics: Dict[str, Any] = {}
+        cons: List[Dict[str, Any]] = []
+        error: Optional[str] = None
+        try:
+            text = synthetic_netlist(parts, obj["nets"])
+            res = run_sim_case(case_id, cases_dir, runs_dir, spec_name=spec_path, netlist_text=text,
+                               tag=f"design{it}")
+            metrics, cons = res["metrics"], res["constraints"]
+            passed = bool(res["passed"])
+        except Exception as e:  # noqa: BLE001
+            error = f"{type(e).__name__}: {e}"
+        npass = sum(1 for c in cons if c.get("passed"))
+        log(f"[design] iteration {it}: " + (f"constraints {npass}/{len(cons)} passed" if cons else f"error: {error}"))
+        for c in cons:
+            if not c.get("passed"):
+                log(f"[design]   FAIL {c.get('expr')}")
+
+        if passed:
+            # build the real LCEDA schematic and re-verify on the exported netlist
+            log("[design] constraints passed; building LCEDA schematic ...")
+            try:
+                build = build_case_project(case, cases_dir, log=log)
+                log(f"[design] placed={build['steps']['place']['count']} stubs={build['steps']['wire'].get('stubs')} "
+                    f"erc={build['steps']['erc'].get('violations')} netlist={build['netlist_chars']} chars")
+                real = run_sim_case(case_id, cases_dir, runs_dir, spec_name=spec_path, tag=f"design_real{it}")
+                metrics, cons = real["metrics"], real["constraints"]
+                passed = bool(real["passed"])
+                error = None if passed else "LCEDA 导出的真实网表仿真未全部通过"
+                rec = {"i": it, "passed": sum(1 for c in cons if c.get("passed")), "total": len(cons),
+                       "all_ok": passed, "metrics": metrics, "constraints": cons, "built": True,
+                       "build": {"placed": build["steps"]["place"]["count"], "erc": build["steps"]["erc"],
+                                 "netlist_chars": build["netlist_chars"]}}
+            except Exception as e:  # noqa: BLE001
+                error = f"LCEDA build failed: {type(e).__name__}: {e}"
+                passed = False
+                rec = {"i": it, "error": error, "metrics": metrics, "constraints": cons}
+            history.append(rec)
+            if passed:
+                final_obj = obj
+                final_obj["_model"] = model
+                break
+            log(f"[design] real-netlist check failed: {error}")
+            messages.append({"role": "assistant", "content": json.dumps({k: v for k, v in obj.items() if not k.startswith("_")}, ensure_ascii=False)})
+            messages.append({"role": "user", "content": _feedback(it, metrics, cons, error)})
+            continue
+
+        history.append({"i": it, "passed": npass, "total": len(cons), "all_ok": False,
+                        "metrics": metrics, "constraints": cons, "error": error})
+        last_error = error or "constraints not met"
+        messages.append({"role": "assistant", "content": json.dumps(obj, ensure_ascii=False)})
+        messages.append({"role": "user", "content": _feedback(it, metrics, cons, error)})
+
+    if not passed or final_obj is None:
+        raise RuntimeError("free-form design failed within max_iter: " + (last_error or "constraints not met")
+                           + " | last metrics: " + json.dumps(history[-1].get("metrics") or history[-1], ensure_ascii=False)[:400])
+
+    case_id = f"auto_{final_obj['name']}"
+    case_dir = os.path.join(cases_dir, case_id)
+    result = {
+        "case": case_id, "title": final_obj["title"], "description": final_obj["description"],
+        "cautions": final_obj["cautions"], "requirements": final_obj["requirements"],
+        "spec_path": os.path.join(case_dir, "spec.json"), "model": final_obj.get("_model"),
+        "iterations": history, "parts": [{k: p.get(k) for k in ("ref", "kind", "value", "lcsc", "mpn", "footprint")} for p in final_obj["parts"]],
+        "nets": final_obj["nets"], "sources": final_obj["sources"], "measures": final_obj["measures"],
+        "constraints": final_obj["constraints"], "seconds": round(time.time() - t0, 1),
+    }
+    if run_dir:
+        dump_json(os.path.join(run_dir, "design.json"), result)
+    log(f"[design] done: case={case_id} iterations={len(history)} seconds={result['seconds']}")
+    return result

@@ -63,8 +63,9 @@ class TestAgentLayer(unittest.TestCase):
 
     def test_guide(self):
         g = self._call("sim_guide")
-        self.assertEqual([c["case"] for c in g["cases"]],
-                         ["c1_ne5532_amp", "c2_bpf_20k", "c3_sk_lpf_1k"])
+        cases = [c["case"] for c in g["cases"]]
+        for cid in ("c1_ne5532_amp", "c2_bpf_20k", "c3_sk_lpf_1k"):
+            self.assertIn(cid, cases)
         self.assertEqual(len(g["flows"]), 4)
         self.assertGreaterEqual(len(g["recipes"]), 8)
         self.assertGreaterEqual(len(g["rules"]), 4)

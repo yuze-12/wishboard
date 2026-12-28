@@ -5,7 +5,7 @@
 
 **参赛话题：`#嘉立创EDA AI生态热身赛`** ｜ 赛道：**AI Agent 赛道** ｜ 周期：2026-12-25 ~ 2027-02-12
 
-> 当前状态：**W6 完成（2026-12-25）+ Agent 封装（2026-12-26）+ PCB 出板（2026-12-28）+ Web Agent（2026-12-28）+ 通用 PCB（2026-12-28）** —— W1 桥接/3 个 `.eprj3` 案例；W2 网表→IR→模型→ngspice；W3 仿真+指标+约束门禁；W4 优化（C2 → 75k/357/169k）+ 容差蒙特卡洛（C3）；W5 回写+复验（偏差 0）+ 门禁回滚（校验和一致）+ YAML 流程；W6 一键复现（19/19）+ 多模型矩阵（DeepSeek 2 模型 6/6）+ 架构/流程图；**Agent 层**：`AGENTS.md` + `mcp_server.py`（16 工具）+ WorkBuddy 插件；**PCB**：C1 原理图 → 30×20 mm 板 → 自动布线 → DRC 0 违规 → Gerber/BOM/坐标/板图；**Web Agent**：输入需求 → AI 提炼指标 → 仿真/优化循环 → 技术报告（图表/原理图/BOM/注意事项）→ 用户确认 → 回写复验 → PCB → 制造包（深色科技风界面 `web/start.bat`）；**通用 PCB**：任意 `.eprj3` → 自动配封装（无封装器件自动匹配立创器件）→ 自动布局 → 自动板框 → 自动布线 → DRC → Gerber（`pcb-project` / `pcb_project` / Web 卡片）。
+> 当前状态：**W6 完成（2026-12-25）+ Agent 封装（2026-12-26）+ PCB 出板（2026-12-28）+ Web Agent（2026-12-28）+ 通用 PCB（2026-12-28）** —— W1 桥接/3 个 `.eprj3` 案例；W2 网表→IR→模型→ngspice；W3 仿真+指标+约束门禁；W4 优化（C2 → 75k/357/169k）+ 容差蒙特卡洛（C3）；W5 回写+复验（偏差 0）+ 门禁回滚（校验和一致）+ YAML 流程；W6 一键复现（19/19）+ 多模型矩阵（DeepSeek 2 模型 6/6）+ 架构/流程图；**Agent 层**：`AGENTS.md` + `mcp_server.py`（16 工具）+ WorkBuddy 插件；**PCB**：C1 原理图 → 30×20 mm 板 → 自动布线 → DRC 0 违规 → Gerber/BOM/坐标/板图；**Web Agent**：输入需求 → AI 提炼指标 → 仿真/优化循环 → 技术报告（图表/原理图/BOM/注意事项）→ 用户确认 → 回写复验 → PCB → 制造包（深色科技风界面 `web/start.bat`）；**通用 PCB**：任意 `.eprj3` → 自动配封装（无封装器件自动匹配立创器件）→ 自动布局 → 自动板框 → 自动布线 → DRC → Gerber（`pcb-project` / `pcb_project` / Web 卡片）。**AI 自由设计**：模板匹配不到的任意模拟电路需求 → LLM 自由设计（无拓扑白名单，可内联 SPICE 模型）→ 立创EDA 建图 → ngspice 仿真迭代到达标 → 接既有报告/确认/PCB 链路（`agent run --design` / Web 下拉框「AI 自由设计」）。
 > 进度与周报见 [`docs/PROGRESS.md`](docs/PROGRESS.md)，目标验收表见 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)，复现说明 [`docs/REPRODUCE.md`](docs/REPRODUCE.md)，多模型矩阵 [`docs/MODEL_MATRIX.md`](docs/MODEL_MATRIX.md)，架构 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，完整任务书 [`docs/TASK.md`](docs/TASK.md)，AI 使用契约 [`AGENTS.md`](AGENTS.md)。
 
 ## 它解决什么问题
@@ -187,6 +187,7 @@ lceda-sim-agent/
 │   ├── agentflow.py          # 需求→仿真→优化→报告→审批→回写→复验→PCB→终版报告 编排
 │   ├── charts.py             # 深色图表：Bode / 瞬态 / 前后对比 / 优化轨迹
 │   ├── report.py             # 技术报告 Markdown + md_to_html
+│   ├── designflow.py         # AI 自由设计：LLM 设计 → 料号解析 → 快速仿真迭代 → LCEDA 建图 → 真实网表复验
 │   ├── flow.py               # YAML 流程引擎：模板/审批/门禁/回滚/事件日志
 │   ├── util.py               # 小工具（JSON 写出、时间戳）
 │   ├── cli.py                # 命令行：doctor/search/build/inspect/ir/map/spice/sim/optimize/montecarlo/pcb/agent/flow
@@ -366,19 +367,21 @@ web\start.bat                                  # 或: E:\python\python.exe web\s
 
 ```bash
 python -m lceda_sim_agent agent run "<需求>"        # 停在 waiting_approval（报告已生成）
+python -m lceda_sim_agent agent run "<需求>" --design force   # 强制 AI 自由设计（任意电路）
 python -m lceda_sim_agent agent resume <run_id>     # 确认：回写 → 复验 → PCB → 终版报告
 python -m lceda_sim_agent agent status <run_id>     # 查状态 / 事件
 python -m lceda_sim_agent agent list
 ```
 
-`--no-llm` 规则解析；`--case c1_ne5532_amp` 强制模板；`--auto-approve` 跳过审批；`--reject` 拒绝。
+`--design auto|force|off`（默认 `auto`：模板优先，需求不匹配任何模板时自动走 AI 自由设计；`force` 总是自由设计；`off` 关闭）；`--no-llm` 规则解析；`--case c1_ne5532_amp` 强制模板；`--auto-approve` 跳过审批；`--reject` 拒绝。Web 下拉框可选「AI 自由设计（任意电路：设计→建图→仿真迭代）」。
 
 **模块**：
 
 | 模块 | 作用 |
 |---|---|
 | `reqspec.py` | 需求 → 电路模板（C1 放大 / C2 带通 / C3 低通）+ 参数；LLM 走 OpenAI 兼容接口（DeepSeek/Qwen/GLM/Kimi/OpenAI，key 从环境变量，默认 `deepseek-flash`，失败自动退回规则解析）；渲染 `spec.json` / `opt_spec.json` |
-| `agentflow.py` | 编排：spec → sim_base → optimize → sim_opt → report → [审批] → apply → verify → pcb → final_report；状态/事件在 `runs/agent/<run_id>/`；中断可从断点恢复 |
+| `designflow.py` | **AI 自由设计阶段**：LLM 自由设计（parts/nets/sources/measures/constraints，无拓扑白名单，自定义器件可内联 `.subckt`）→ 立创料号解析（`probe_search.js`）→ 合成网表快速 ngspice 迭代 → 通过后 `build` 真实 LCEDA 原理图 + 真实网表复验；产出普通案例目录 `cases/auto_<slug>/`（case.json/spec.json/netlist.net/bom.csv/project） |
+| `agentflow.py` | 编排：design（可选）→ spec → sim_base → optimize → sim_opt → report → [审批] → apply → verify → pcb → final_report；状态/事件在 `runs/agent/<run_id>/`；中断可从断点恢复；无 board 的案例（含自由设计案例）PCB 步骤自动改用 `pcb_from_project`（自动布局/板框/布线/DRC/Gerber） |
 | `charts.py` | 深色图表：Bode（增益+相位）、瞬态、前后对比（相对目标误差）、优化轨迹 |
 | `report.py` | 技术报告 Markdown + 小型 `md_to_html` |
 | `js/export_sch_png.js` | 经 lceda-pro 导出原理图 PNG |
@@ -392,7 +395,30 @@ python -m lceda_sim_agent agent list
 - **Web API 全流程**：`POST /api/run` → `waiting_approval`（report_html + downloads）→ `POST /api/approve` → `done`。
 - **测试**：`tests/test_agent_flow.py` 13 项（规则解析、spec 渲染、md/html、图表、Web API、规则模式实时运行）。
 
-**限制**：模板库目前只有 3 个电路（不自动发明拓扑）；LLM 只负责“选模板 + 提炼参数 + 写方案描述/注意事项”，约束表达式由模板确定性渲染；**需求不属于这 3 类时不会硬套模板**（LLM 返回 `none` 或规则关键词 0 命中即报 `NoTemplateError`，Web 显示“没有匹配到电路模板”并停止）；左侧下拉框可手动强制选模板（仍从文本提取该模板参数）；C2/C3 未定义 PCB 布局；C1 未加连接器。
+**限制**：模板库目前只有 3 个预置电路；需求不匹配模板时 `--design auto` 会自动转「AI 自由设计」（见下节），`--design off` 时才报 `NoTemplateError`；左侧下拉框可手动强制选模板（仍从文本提取该模板参数）；C1 未加连接器。
+
+## AI 自由设计：任意模拟电路需求 → 报告 → PCB（2026-12-28）
+
+**一句话**：输入一句自然语言（不属于 3 个模板也行）→ LLM 自由设计电路（器件 + 网络 + 电源 + 指标 + 约束，无拓扑白名单）→ 自动解析立创料号 → 合成网表快速 ngspice 仿真 → 不达标把指标/错误反馈给 LLM 改（值/拓扑/模型）→ 达标后用立创EDA 真实建图（放器件 + 连线 + NC + ERC + 导出网表/BOM）并在真实网表上复验 → 直接接既有循环：技术报告 → 用户确认 → 复验 → PCB（自动布局/板框/布线/DRC/Gerber）→ 终版报告。
+
+**流程**：
+
+| 阶段 | 做什么 | 关键实现 |
+|---|---|---|
+| design | LLM 输出 `{parts, nets, sources, analyses, measures, constraints, cautions}`；R/C/L 按值+封装搜立创料号（`probe_search.js`），NE5532/TL072/OP07 用已知料号，任意其它器件由 LLM 给 `search` 词 + 内联 SPICE `.subckt`（`spec.device_models`，`models.map_ir`→`spice` 支持 `subckt` X 实例）；`spec.sources` / `ac_cmd` / `tran_cmd` 可选 | `designflow.py`、`models.py`、`spice.py`、`simrun.py` |
+| 快速验证 | 由 parts+nets 合成 Protel 网表 → `run_sim_case(netlist_text=...)` 跑 ngspice（约 1–2 s/轮），未通过把实测指标/失败约束/错误反馈给 LLM 迭代（默认 `max_iter=4`） | `designflow.synthetic_netlist` |
+| 真实建图 | 达标后 `build_case_project`：`create_project`/`clear_schematic` → `place_components`（双运放自动展开 unit 1/2）→ `wire_nets` → `nc_pins` → `save` → ERC → 导出 `netlist.net`/`bom.csv` → 镜像 `cases/<id>/project`；再在真实网表上复验一次，不通过继续反馈迭代 | `designflow.build_case_project` |
+| 交接 | 写入普通案例 `cases/auto_<slug>/`，后续 `spec`（跳过模板渲染）→ `sim_base` → `report` → 审批 → `apply/verify` → `pcb` → `final_report` 全部复用原流程；`pcb` 对无 board 的案例自动走 `pcb_from_project`（DRC 失败自动加大 `spread` 重试一次） | `agentflow.run_agent(design=...)` |
+
+**实测（2026-12-28）**：
+
+- 需求「用 NE5532 设计反相一阶有源低通：通带 100Hz 增益 2、−3dB 截止 1kHz、±12V、0.5V/1kHz 不削顶、失调 <50mV」：
+  - 第 1 次跑：第 1 轮 6/7（`gain_10k <= 0.18` 未过）→ 第 2 轮 7/7 → 建图 8 器件/17 连线 → 真实网表复验通过（design 52.1 s）；
+  - 最终全链路（`agent run ... --design force --auto-approve`）：design 1 轮 82.9 s → sim_base 5/5 通过（gain_100=1.989、fc_3db=970.3Hz、vout_mean=−2.0mV、clip=0）→ 报告（Bode/瞬态/原理图/BOM/注意事项）→ 确认 → 复验通过 → **PCB DRC 通过**（7 过孔 + 70 导线）→ 制造包 zip；
+  - Web `POST /api/run {case: "__design__"}`：design→report→waiting_approval→approve→verify→PCB（36.4×15.1 mm，DRC 通过）→ done，下载含报告/原理图/制造包/PCB 板图。
+- 测试：`tests/test_agent_flow.py` 新增 `TestDesignStage`（合成网表/内联 subckt 映射/Web+CLI 接线 + 实时自由设计用例）。
+
+**限制**：① 器件模型：R/C/L、NE5532/TL072/OP07 有内置模型，其它器件需 LLM 写内联 `.subckt`（行为级，可能不准，仿真报错会反馈重试）；② 约束由 LLM 生成，可能修正自己写错的约束，最终约束以报告为准需人工核对；③ 不保证 `max_iter` 内收敛（失败会如实报错并保留最后设计）；④ `auto` 模式下需求含模板关键词（放大/带通/低通/滤波等）会优先走模板，要自由设计请选下拉框「AI 自由设计」或 `--design force`；⑤ 自由设计案例首次建图需 ~40–90 s（LLM + 立创搜索 + 建图），比模板路径慢。
 
 ## 任意工程自动出板（2026-12-28）
 

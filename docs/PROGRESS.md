@@ -474,3 +474,33 @@ ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通
 - `reqspec.py`：新增 `NoTemplateError`；`_rule_parse` 关键词 0 命中时不再默认回落 `c1_ne5532_amp` 而是抛错；`SYSTEM_PROMPT` 要求 LLM 遇到不属于放大/带通/低通的电路返回 `{"template":"none","reason":...}`；`parse_requirement(..., template=None)` 支持强制模板（下拉框选中时仍从文本提取该模板参数）；
 - `agentflow.py` 的 `do_spec` 把 `case_hint` 作为强制模板传入；Web 卡片加说明文字（模板=预置电路工程，仅 3 个，任意原理图出板用「任意工程出 PCB」）；
 - 实测：需求「做一个 555 定时器 LED 闪烁灯，1Hz，3.3V 供电」→ 运行失败并提示“没有匹配到电路模板：…属于脉冲/定时振荡类…需要 555 模板”（不再跑成 NE5532 放大）；强制模板 +「中心频率 25kHz，Q=8，增益 1.5」→ c2 参数 25000/8/1.5；C1 正常需求仍走到 waiting_approval；`tests/test_agent_flow.py` 15 项通过。
+
+---
+
+## AI 自由设计接入 Web Agent（2026-12-28，v0.7.0）
+
+### 做了什么
+
+- `src/lceda_sim_agent/designflow.py`（新）：自由设计阶段 —— LLM 输出 `{parts, nets, sources, analyses, measures, constraints, cautions}`（无拓扑白名单；R/C/L + NE5532/TL072/OP07 用内置仿真模型，其它器件 `kind=custom` + `search` 搜立创料号 + 内联 SPICE `.subckt`）；`resolve_parts` 用 `probe_search.js` 批量解析 LCSC/封装；`synthetic_netlist` 由 parts+nets 合成 Protel 网表做快速 ngspice 迭代（失败把指标/约束/错误反馈给 LLM 重设计）；通过后 `build_case_project` 在立创EDA 真实建图（`create_project`/`clear_schematic` → `place_components`（双运放展开 unit1/2，显式 unit）→ `wire_nets` → `nc_pins` → `save` → ERC → 导出 netlist/BOM → 镜像 project），再在真实网表上复验一次；产出普通案例目录 `cases/auto_<slug>/`；
+- 仿真层小扩展（向后兼容）：`models.map_component/map_ir(device_models=...)` 支持 `subckt` 自定义器件；`spice._body` 支持 `X{ref} nodes... model`；`simrun.run_sim_case` 支持 `spec.device_models`（写临时 lib 并 include）、`spec.sources`（自定义电源/激励）、`spec.ac_cmd`/`spec.tran_cmd`；
+- `agentflow.run_agent(design="auto"|"force"|"off")`：新增 `design` 步骤（在 spec 之前）；`auto` 时先试模板解析，`NoTemplateError` 才自由设计（模板路径不变）；自由设计后 `do_spec` 跳过模板渲染直接用设计好的 `spec.json`；后续 sim_base/report/审批/apply/verify/final_report 完全复用；`do_pcb` 对无 board 的案例（含自由设计案例）自动改用 `pcb_from_project`（自动布局/板框/布线/DRC/Gerber）；
+- `pcb.py` + `js/pcb_auto.js`：通用 PCB 增加「DRC 失败 → `spread×1.6` 自动重试一次」；`pcb_auto.js` 改为**始终** `importChanges` 同步原理图（否则重建/重设计后的旧 PCB 器件残留，DRC 报 `Import Changes`）；
+- `report.py`：`source=design` 时显示「方案设计：模型（AI 自由设计）」；无 `items` 的案例直接列实测指标表（不再空表）；板框尺寸格式化；`agentflow._build_report` 瞬态图窗口取 spec 里 tran 指标的 window；
+- CLI `agent run --design {auto,force,off}`；Web `/api/run` 支持 `case="__design__"`（= force）与 `design` 字段；下拉框新增「AI 自由设计（任意电路：设计→建图→仿真迭代）」；示例需求加第 4 条；前端步骤条加 `design` 步（未走时显示 skipped）；版本 0.7.0，插件 1.4.0。
+
+### 验证结果（真实运行）
+
+| 场景 | 结果 |
+|---|---|
+| 需求：NE5532 反相一阶有源低通（100Hz 增益 2、−3dB 1kHz、±12V、0.5V/1kHz 不削顶、失调<50mV）`agent run --design force --auto-approve` | design 1 轮 82.9 s（另一轮 2 轮 52.1 s：第 1 轮 6/7 `gain_10k<=0.18` 失败 → 第 2 轮 7/7）→ 建图 8–9 器件/17–19 连线、ERC 1 warning → 真实网表复验通过 → sim_base 5/5（gain_100=1.989、fc_3db=970.3Hz、vout_mean=−2.0mV、clip=0）→ 报告（Bode/瞬态/原理图/BOM）→ verify 通过 → **PCB DRC 通过**（7 过孔+70 导线）→ zip |
+| Web `POST /api/run {case:"__design__"}` | design ok → report → waiting_approval → approve → verify → pcb ok（36.4×15.1 mm，DRC 通过）→ done；assets: bode/tran/schematic/pcb；downloads: 报告/原理图/制造包/PCB 板图 |
+| 单元 | `TestDesignStage.test_static_and_units`：合成网表→IR→`device_models` subckt 映射→deck 含 `XU9 ... MYCHIP`；Web/CLI 接线断言 |
+
+### 踩过的坑与解法
+
+1. `build_case_project` 首次创建分支忘了调 `create_project.js` → `place failed: 放置未完成（可能处于只读模式…）`；补上 create 调用即好；
+2. 多单元运放放置必须显式 `"unit": 1`（C1 的 case.json 即如此），否则 `place_components` 对 unit1 报 `reading 'getState_ComponentType'`；
+3. 非标值（7.96nF 0603）立创库搜不到 → 反馈 LLM 改用标准值（8.2nF 或并联合成）；提示词里明确要求 E24/E96 常用值；
+4. TRAN 窗口非整数周期 → 假直流失调（同旧工作室）；提示词要求 window 取信号周期整数倍；
+5. 自由设计每次重建原理图但 PCB 文档残留旧器件 → `pcb_auto.js` 只在 PCB 空时才 import → DRC 报 `Import Changes`；改为始终 `importChanges`；
+6. 自动布局偶发过挤（Device vs Device / copperThickness 违规）→ `pcb_from_project` DRC 失败自动 `spread×1.6` 重试一次。

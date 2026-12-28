@@ -199,6 +199,22 @@ def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Opti
         res["drc_passed"] = bool(route.get("drc_passed"))
         log(f"[route] autoroute={route.get('autoroute')} route_ms={route.get('route_ms')} "
             f"drc_passed={route.get('drc_passed')} drc_total={route.get('drc_total')} {route.get('writeback', '')}")
+        if not route.get("drc_passed") and layout != "none" and not width_mm and not height_mm:
+            retry_spread = round(float(spread) * 1.6, 2)
+            log(f"[auto] DRC failed ({route.get('drc_total')} violations); retry with spread={retry_spread} ...")
+            args2 = dict(args)
+            args2["spread"] = retry_spread
+            auto2 = lc.invoke_file(sid, "pcb_auto.js", args2, timeout_ms=240000)
+            res["stages"]["auto_retry"] = auto2
+            res["board"] = auto2.get("board")
+            log(f"[auto] retry components={auto2.get('count')} layout={auto2.get('layout')} "
+                f"board={auto2.get('board', {}).get('width_mm'):.1f}x{auto2.get('board', {}).get('height_mm'):.1f} mm")
+            route2 = lc.invoke_file(sid, "pcb_route.js", {"timeout_s": int(timeout_s), "rules": {}, "skip_nets": []},
+                                    timeout_ms=(int(timeout_s) + 120) * 1000)
+            res["stages"]["route"] = route2
+            res["drc_passed"] = bool(route2.get("drc_passed"))
+            log(f"[route] retry autoroute={route2.get('autoroute')} route_ms={route2.get('route_ms')} "
+                f"drc_passed={route2.get('drc_passed')} drc_total={route2.get('drc_total')} {route2.get('writeback', '')}")
         log("[export] gerber / BOM / pick&place / screenshot ...")
         exp = lc.invoke_file(sid, "pcb_export.js", {"out_dir": out_dir.replace("\\", "/"), "name": name,
                                                     "step": bool(step)}, timeout_ms=300000)

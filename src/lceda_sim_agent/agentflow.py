@@ -97,10 +97,20 @@ def _build_report(run_dir: str, state: Dict[str, Any], cases_dir: str) -> Dict[s
             charts_rel["bode"] = "assets/bode_base.png"
         except Exception as e:  # noqa: BLE001
             _event(run_dir, {"type": "log", "step": "report", "message": f"bode chart failed: {e}"})
+    tran_win = [0.001, 0.003]
+    try:
+        with open(state.get("spec_path") or "", encoding="utf-8") as f:
+            sp = json.load(f)
+        for m in (sp.get("measures") or {}).values():
+            if m.get("analysis") == "tran" and m.get("window"):
+                tran_win = [float(m["window"][0]), float(m["window"][1])]
+                break
+    except Exception:  # noqa: BLE001
+        pass
     if bdir and os.path.isfile(os.path.join(bdir, "tran.csv")):
         try:
             charts.tran_chart(os.path.join(bdir, "tran.csv"), os.path.join(assets, "tran_base.png"),
-                              title=f"{state['title']} · 基线瞬态响应", window=[0.001, 0.003])
+                              title=f"{state['title']} · 基线瞬态响应", window=tran_win)
             charts_rel["tran"] = "assets/tran_base.png"
         except Exception as e:  # noqa: BLE001
             _event(run_dir, {"type": "log", "step": "report", "message": f"tran chart failed: {e}"})
@@ -219,7 +229,8 @@ def _build_report(run_dir: str, state: Dict[str, Any], cases_dir: str) -> Dict[s
 
 # --------------------------------------------------------------------------- main entry
 def run_agent(requirement: str, cases_dir: str, runs_dir: str, case_hint: Optional[str] = None,
-              use_llm: bool = True, log=print, run_id: Optional[str] = None) -> Dict[str, Any]:
+              use_llm: bool = True, log=print, run_id: Optional[str] = None,
+              design: str = "auto") -> Dict[str, Any]:
     ts = time.strftime("%Y%m%d_%H%M%S")
     run_id = run_id or f"agent_{ts}"
     run_dir = os.path.join(agent_runs_dir(runs_dir), run_id)
@@ -229,6 +240,7 @@ def run_agent(requirement: str, cases_dir: str, runs_dir: str, case_hint: Option
         "template": None, "title": None, "model": None, "source": None, "params": {}, "dir": run_dir,
         "steps": {}, "optimized": False, "base": None, "after": None, "opt": None,
         "verify": None, "pcb": None, "error": None, "started": now_stamp(),
+        "designed": False, "design": None,
     }
     _save(run_dir, state)
     _event(run_dir, {"type": "log", "step": "start", "message": "开始解析需求"})
@@ -258,10 +270,44 @@ def run_agent(requirement: str, cases_dir: str, runs_dir: str, case_hint: Option
             raise
 
     try:
+        # 0. free-form design (when forced, or when the requirement matches no template in "auto" mode)
+        mode = str(design or "auto").lower()
+        hint0 = case_hint if (case_hint and case_hint in reqspec.TEMPLATES) else None
+        use_design = False
+        pre_parsed: Optional[Dict[str, Any]] = None
+        if mode == "force":
+            use_design = True
+        elif mode != "off" and not hint0:
+            try:
+                pre_parsed = reqspec.parse_requirement(requirement, use_llm=use_llm)
+            except reqspec.NoTemplateError:
+                use_design = True
+
+        if use_design:
+            def do_design():
+                from .designflow import design_case
+                d = design_case(requirement, cases_dir, runs_dir, run_dir=run_dir, use_llm=use_llm, log=log)
+                state.update({"case": d["case"], "template": "auto_design", "title": d["title"],
+                              "model": d.get("model"), "source": "design", "params": {},
+                              "description": d.get("description"), "topology": "",
+                              "cautions": d.get("cautions") or [], "spec_path": d["spec_path"],
+                              "opt_spec_path": None, "designed": True, "design": d})
+                _save(run_dir, state)
+                return {"case": d["case"], "title": d["title"],
+                        "iterations": len(d.get("iterations") or []),
+                        "parts": len(d.get("parts") or []), "constraints": d.get("constraints")}
+
+            step("design", do_design)
+
         # 1. requirement -> spec
         def do_spec():
+            if state.get("designed"):
+                with open(state["spec_path"], encoding="utf-8") as f:
+                    spec_d = json.load(f)
+                return {"case": state["case"], "title": state["title"], "params": {}, "source": "design",
+                        "model": state.get("model"), "constraints": spec_d.get("constraints") or []}
             hint = case_hint if (case_hint and case_hint in reqspec.TEMPLATES) else None
-            parsed = reqspec.parse_requirement(requirement, use_llm=use_llm, template=hint)
+            parsed = pre_parsed or reqspec.parse_requirement(requirement, use_llm=use_llm, template=hint)
             tid = parsed["template"]
             params = parsed["params"]
             if case_hint and case_hint in reqspec.TEMPLATES:
@@ -359,6 +405,9 @@ def run_agent(requirement: str, cases_dir: str, runs_dir: str, case_hint: Option
 def _summ(sid: str, res: Any) -> str:
     if not isinstance(res, dict):
         return ""
+    if sid == "design":
+        return (f"{res.get('case')} · {res.get('title')} · 自由设计 {res.get('iterations')} 轮迭代 · "
+                f"{res.get('parts')} 个器件")
     if sid == "spec":
         return f"{res.get('case')} · {res.get('title')} · 来源 {res.get('source')}"
     if sid in ("sim_base", "sim_opt", "verify"):
@@ -380,7 +429,7 @@ def _summ(sid: str, res: Any) -> str:
 def _public(state: Dict[str, Any]) -> Dict[str, Any]:
     keys = ("run_id", "status", "pending", "requirement", "case", "template", "title", "model", "source",
             "params", "description", "topology", "cautions", "optimized", "steps", "base", "after", "opt",
-            "verify", "pcb", "report_md", "assets", "error", "dir", "started")
+            "verify", "pcb", "report_md", "assets", "error", "dir", "started", "designed")
     out = {k: state.get(k) for k in keys}
     if isinstance(out.get("opt"), dict) and "trace" in out["opt"]:
         out["opt"] = {k: v for k, v in out["opt"].items() if k != "trace"}
@@ -532,7 +581,31 @@ def resume_agent(run_id: str, cases_dir: str, runs_dir: str, approve: bool = Tru
         # 7. PCB build (only if the case defines a board layout)
         def do_pcb():
             if not case.get("board"):
-                return {"skipped": True, "reason": "该案例尚未定义 board 布局（case.json 无 board.positions_mil）"}
+                # generic PCB pipeline (auto footprint / layout / board outline / route / DRC / Gerber)
+                out_dir = os.path.join(runs_dir, "pcb", f"{state['run_id']}_pcb")
+                gres = pcbmod.pcb_from_project(ap.eprj_path(case), out_dir=out_dir, log=lambda *a, **k: None)
+                png_src = os.path.join(out_dir, "pcb.png")
+                board_png = None
+                if os.path.isfile(png_src):
+                    import shutil
+                    dst = os.path.join(run_dir, "assets", "pcb.png")
+                    shutil.copyfile(png_src, dst)
+                    board_png = "assets/pcb.png"
+                auto = (gres.get("stages") or {}).get("auto") or {}
+                route = (gres.get("stages") or {}).get("route") or {}
+                fp = gres.get("footprint") or {}
+                out = {"skipped": False, "passed": gres.get("passed"), "drc_passed": gres.get("drc_passed"),
+                       "drc_total": route.get("drc_total"), "board": gres.get("board"),
+                       "components": auto.get("count"), "autoroute": route.get("autoroute"),
+                       "route_ms": route.get("route_ms"), "writeback": route.get("writeback", ""),
+                       "files": gres.get("files"), "fab_zip": gres.get("fab_zip"), "fab_dir": out_dir,
+                       "board_png": board_png, "seconds": gres.get("seconds"), "error": gres.get("error"),
+                       "generic": True, "footprint_blocked": bool(gres.get("footprint_blocked")),
+                       "footprint": {"assigned": fp.get("assigned") or [], "kept": fp.get("kept"),
+                                     "unresolved": fp.get("unresolved") or [], "failed": fp.get("failed") or [],
+                                     "error": fp.get("error")}}
+                dump_json(os.path.join(run_dir, "pcb.json"), out)
+                return out
             res = pcbmod.pcb_build(state["case"], cases_dir, runs_dir, log=lambda *a, **k: None)
             png_src = os.path.join(cases_dir, state["case"], "fab", "pcb.png")
             board_png = None

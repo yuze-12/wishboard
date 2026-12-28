@@ -5,6 +5,7 @@
   const S = { runId: null, timer: null, boot: null, lastReportHtml: "", busy: false };
 
   const STEPS = [
+    { id: "design", label: "AI 自由设计（任意电路：建图 + 仿真迭代）" },
     { id: "spec", label: "需求解析 / 技术指标提炼" },
     { id: "sim_base", label: "基线仿真与约束门禁" },
     { id: "optimize", label: "优化迭代（E96 标准值）" },
@@ -63,6 +64,10 @@
     if (rec && rec.status) {
       if (id === "pcb" && rec.status === "ok" && st.pcb && st.pcb.skipped) return "skipped";
       return rec.status;
+    }
+    if (id === "design") {
+      if (st.steps && (st.steps.spec || st.steps.sim_base || st.steps.report)) return "skipped";
+      return "pending";
     }
     if (id === "optimize" || id === "sim_opt") {
       if (st.steps && st.steps.sim_base && st.optimized === false) return "skipped";

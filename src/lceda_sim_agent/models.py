@@ -6,7 +6,7 @@ reported in `unmapped` (never silently dropped).
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from .netlist import parse_value
 
@@ -31,8 +31,12 @@ OPAMP_DUAL_BY_MPN = ("NE5532", "TL072", "TL082", "LM358", "LM2904")
 OPAMP_SINGLE_BY_MPN = ("OP07",)
 
 
-def map_component(c: Dict[str, Any]) -> Dict[str, Any]:
-    """Map one IR component. Returns a dict with `kind` ('unmapped' if unknown)."""
+def map_component(c: Dict[str, Any], device_models: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Map one IR component. Returns a dict with `kind` ('unmapped' if unknown).
+
+    device_models: optional {ref: {"model": name, "pins": [pin, ...], "text": ".subckt ..."}} from a
+    design spec; a ref listed there is simulated as a subcircuit X-instance (nodes in `pins` order).
+    """
     ref = c.get("ref", "")
     lcsc = c.get("lcsc", "")
     mpn = c.get("mpn", "") or ""
@@ -45,6 +49,11 @@ def map_component(c: Dict[str, Any]) -> Dict[str, Any]:
         "ref": ref, "lcsc": lcsc, "mpn": mpn, "value_raw": val_raw,
         "footprint": fp, "kind": "unmapped", "model": "", "value": None,
     }
+
+    dm = (device_models or {}).get(ref)
+    if dm and dm.get("model") and dm.get("pins"):
+        item.update(kind="subckt", model=str(dm["model"]), pin_order=[str(x) for x in dm["pins"]])
+        return item
 
     # --- op-amps -----------------------------------------------------------
     if lcsc in OPAMP_BY_LCSC or any(up.startswith(p) for p in OPAMP_DUAL_BY_MPN):
@@ -92,13 +101,13 @@ def _dual_model(mpn: str) -> str:
     return "NE5532"
 
 
-def map_ir(ir: Dict[str, Any]) -> Dict[str, Any]:
+def map_ir(ir: Dict[str, Any], device_models: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Map every component of an IR; returns items, counts, unmapped list and notes."""
     items: List[Dict[str, Any]] = []
     unmapped: List[Dict[str, str]] = []
     notes: List[str] = []
     for c in ir.get("components", []):
-        it = map_component(c)
+        it = map_component(c, device_models)
         items.append(it)
         if it["kind"] == "unmapped":
             unmapped.append({"ref": it["ref"], "mpn": it["mpn"], "lcsc": it["lcsc"],

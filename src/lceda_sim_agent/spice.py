@@ -96,6 +96,12 @@ def _body(ir: Dict[str, Any], mapping: Dict[str, Any], sources: Optional[List[Di
             if not (c_ and b_ and e_):
                 raise SpiceError(f"{ref}: BJT pins not connected ({pins})")
             lines.append(f"{ref} {node(c_)} {node(b_)} {node(e_)} {it['model']}")
+        elif kind == "subckt":
+            order = [str(x) for x in (it.get("pin_order") or [])]
+            ns = [pins.get(p) for p in order]
+            if not order or any(not n for n in ns):
+                raise SpiceError(f"{ref}: subckt pins not fully connected ({pins})")
+            lines.append(f"X{ref} " + " ".join(node(n) for n in ns) + f" {it['model']}")
         else:
             raise SpiceError(f"{ref}: unsupported kind {kind!r}")
 

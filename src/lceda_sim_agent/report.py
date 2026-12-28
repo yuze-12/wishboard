@@ -107,7 +107,9 @@ def render(info: Dict[str, Any]) -> str:
     L += [f"> **需求原文**：{info.get('requirement', '')}", ">"]
     meta = [f"运行 `{info.get('run_id', '')}`", f"时间 {info.get('generated', '')}",
             f"案例 `{info.get('case', '')}`"]
-    if info.get("model"):
+    if info.get("source") == "design":
+        meta.append(f"方案设计：{info.get('model') or 'LLM'}（AI 自由设计）")
+    elif info.get("model"):
         meta.append(f"指标提炼：{info['model']}" + ("（LLM）" if info.get("source") == "llm" else "（规则解析）"))
     else:
         meta.append("指标提炼：规则解析")
@@ -119,19 +121,24 @@ def render(info: Dict[str, Any]) -> str:
     base = info.get("base_metrics") or {}
     after = info.get("after_metrics") or {}
     has_after = bool(after) and bool(info.get("optimized"))
-    head = "| 指标 | 目标 | 基线实测 | " + ("优化后实测 | " if has_after else "") + "判定 |"
-    sep = "|---|---|---|" + ("---|" if has_after else "") + "---|"
-    L += [head, sep]
-    for it in items:
-        k = it["key"]
-        b = base.get(k)
-        okb = row_passed(it, b)
-        if has_after:
-            a = after.get(k)
-            oka = row_passed(it, a)
-            L.append(f"| {it['label']}（`{k}`） | {it['target']} | {fmt_metric(k, b)} | {fmt_metric(k, a)} | {_icon(oka)} |")
-        else:
-            L.append(f"| {it['label']}（`{k}`） | {it['target']} | {fmt_metric(k, b)} | {_icon(okb)} |")
+    if not items and base:
+        L += ["| 指标 | 实测 |", "|---|---|"]
+        for k, v in base.items():
+            L.append(f"| `{k}` | {fmt_metric(k, v)} |")
+    else:
+        head = "| 指标 | 目标 | 基线实测 | " + ("优化后实测 | " if has_after else "") + "判定 |"
+        sep = "|---|---|---|" + ("---|" if has_after else "") + "---|"
+        L += [head, sep]
+        for it in items:
+            k = it["key"]
+            b = base.get(k)
+            okb = row_passed(it, b)
+            if has_after:
+                a = after.get(k)
+                oka = row_passed(it, a)
+                L.append(f"| {it['label']}（`{k}`） | {it['target']} | {fmt_metric(k, b)} | {fmt_metric(k, a)} | {_icon(oka)} |")
+            else:
+                L.append(f"| {it['label']}（`{k}`） | {it['target']} | {fmt_metric(k, b)} | {_icon(okb)} |")
     L.append("")
     cons = info.get("constraints") or []
     if cons:
@@ -162,7 +169,10 @@ def render(info: Dict[str, Any]) -> str:
                  + f"；评估 {opt.get('evaluations', '?')} 次，耗时 {opt.get('seconds', 0):.1f} s")
         L.append(f"- **优化后**：{'全部约束通过' if opt.get('spec_passed') else '仍有约束未过'}（{sum(1 for c in opt.get('spec_constraints', []) if c.get('passed'))}/{len(opt.get('spec_constraints', []))}）")
     else:
-        L.append("- **优化**：该模板无需调参（基线即达标）或未启用优化")
+        if info.get("source") == "design":
+            L.append("- **优化**：AI 自由设计已直接满足约束（未启用优化器）")
+        else:
+            L.append("- **优化**：该模板无需调参（基线即达标）或未启用优化")
     L.append("")
     charts = info.get("charts") or {}
     for key, cap in (("bode", "AC 频响（Bode）"), ("bode_after", "优化后 AC 频响"), ("tran", "瞬态响应"),
@@ -208,7 +218,7 @@ def render(info: Dict[str, Any]) -> str:
     pcb = info.get("pcb")
     if pcb and not pcb.get("skipped"):
         L += ["## 8. PCB 与打板文件", "",
-              f"- 板框：{pcb.get('board', {}).get('width_mm')} × {pcb.get('board', {}).get('height_mm')} mm；器件 {pcb.get('components')} 个",
+              f"- 板框：{float(pcb.get('board', {}).get('width_mm') or 0):.1f} × {float(pcb.get('board', {}).get('height_mm') or 0):.1f} mm；器件 {pcb.get('components')} 个",
               f"- 自动布线：{pcb.get('autoroute')}，{pcb.get('route_ms')} ms，{pcb.get('writeback')}",
               f"- DRC：{'通过' if pcb.get('drc_passed') else '未通过'}（违规 {pcb.get('drc_total')}）",
               f"- 制造包：`{pcb.get('fab_zip') or ''}`"]
