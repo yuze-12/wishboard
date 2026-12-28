@@ -205,7 +205,7 @@ SYSTEM_PROMPT = """你是模拟电路设计助手。根据用户的中文需求�
 }}
 规则：
 - params 只能包含所选模板的键；未提及的指标保持默认值；数值用基本单位（Hz、V、V/V）。
-- 不要编造模板以外的拓扑；若需求与模板明显不匹配，选择最接近的并在 summary 里说明。
+- 不要编造模板以外的拓扑；若需求与模板库明显不匹配（不是放大 / 带通 / 低通滤波这类电路），不要硬套模板，直接输出 {{"template": "none", "reason": "一句话说明为什么不匹配、需要什么电路"}}。
 - cautions 要具体（去耦、容差、连接器、模型局限、下单核对等）。"""
 
 
@@ -239,7 +239,19 @@ def _llm_parse(text: str, prov: Dict[str, str]) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _rule_parse(text: str) -> Dict[str, Any]:
+NO_TEMPLATE_MSG = (
+    "没有匹配到电路模板：Web 自动闭环目前只支持 3 个预置模板"
+    "（NE5532 两级同相放大 / MFB 二阶带通 / Sallen-Key 二阶低通）。"
+    "你的需求不属于这三类电路，不能自动仿真/优化/出报告；"
+    "请改用「任意工程出 PCB」卡片给已有 .eprj3 原理图出板，或先在左侧下拉框手动选一个模板。"
+)
+
+
+class NoTemplateError(ValueError):
+    """The requirement does not fit any circuit template in the library."""
+
+
+def _rule_parse(text: str, force_tid: Optional[str] = None) -> Dict[str, Any]:
     low = text.lower()
     scores = {}
     for tid, t in TEMPLATES.items():
@@ -248,7 +260,12 @@ def _rule_parse(text: str) -> Dict[str, Any]:
             if kw.lower() in low:
                 s += 1
         scores[tid] = s
-    tid = max(scores, key=lambda k: scores[k]) if max(scores.values()) > 0 else "c1_ne5532_amp"
+    if force_tid in TEMPLATES:
+        tid = force_tid
+    elif max(scores.values()) > 0:
+        tid = max(scores, key=lambda k: scores[k])
+    else:
+        raise NoTemplateError(NO_TEMPLATE_MSG)
     t = TEMPLATES[tid]
     p = dict(t["params"])
     nums = [float(x) for x in re.findall(r"(?<![\d.])(\d+(?:\.\d+)?)", text)]
@@ -291,14 +308,22 @@ def _rule_parse(text: str) -> Dict[str, Any]:
             "description": t["topology"] + "。" + t["summary"], "cautions": list(t["cautions"])}
 
 
-def parse_requirement(text: str, use_llm: bool = True) -> Dict[str, Any]:
-    """Natural language requirement -> {template, title, summary, params, description, cautions, source, model}."""
+def parse_requirement(text: str, use_llm: bool = True, template: Optional[str] = None) -> Dict[str, Any]:
+    """Natural language requirement -> {template, title, summary, params, description, cautions, source, model}.
+
+    template: force one of TEMPLATES (UI dropdown); numbers in the text are still extracted for that template.
+    Raises NoTemplateError when no template matches and none is forced (no silent fallback).
+    """
     text = (text or "").strip()
     if not text:
         raise ValueError("requirement text is empty")
+    if template is not None and template not in TEMPLATES:
+        template = None
     prov = available_provider() if use_llm else None
     obj = _llm_parse(text, prov) if prov else None
-    if obj and obj.get("template") in TEMPLATES:
+    if obj and obj.get("template") == "none" and not template:
+        raise NoTemplateError("没有匹配到电路模板：" + str(obj.get("reason") or NO_TEMPLATE_MSG))
+    if obj and obj.get("template") in TEMPLATES and (not template or obj.get("template") == template):
         tid = obj["template"]
         t = TEMPLATES[tid]
         params = dict(t["params"])
@@ -312,6 +337,6 @@ def parse_requirement(text: str, use_llm: bool = True) -> Dict[str, Any]:
                 "params": params,
                 "description": str(obj.get("description") or (t["topology"] + "。" + t["summary"])),
                 "cautions": cautions, "source": "llm", "model": f"{prov['provider']}:{prov['model']}"}
-    res = _rule_parse(text)
+    res = _rule_parse(text, force_tid=template)
     res.update({"case": res["template"], "source": "rules", "model": None})
     return res

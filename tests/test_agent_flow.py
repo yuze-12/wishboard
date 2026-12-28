@@ -41,6 +41,17 @@ class TestReqSpec(unittest.TestCase):
         self.assertEqual(r["template"], "c3_sk_lpf_1k")
         self.assertAlmostEqual(r["params"]["fc"], 650.0)
 
+    def test_rule_parse_no_template_raises(self):
+        with self.assertRaises(reqspec.NoTemplateError):
+            reqspec.parse_requirement("做一个 555 定时器 LED 闪烁灯，1Hz，3.3V 供电", use_llm=False)
+
+    def test_rule_parse_forced_template(self):
+        r = reqspec.parse_requirement("中心频率 25kHz，Q=8，增益 1.5", use_llm=False, template="c2_bpf_20k")
+        self.assertEqual(r["template"], "c2_bpf_20k")
+        self.assertAlmostEqual(r["params"]["f0"], 25000.0)
+        self.assertAlmostEqual(r["params"]["q"], 8.0)
+        self.assertAlmostEqual(r["params"]["gain"], 1.5)
+
     def test_build_spec_c2(self):
         cases = os.path.join(ROOT, "cases")
         b = reqspec.build_spec("c2_bpf_20k", {"f0": 25000, "q": 8, "gain": 1.0}, cases)

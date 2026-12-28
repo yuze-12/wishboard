@@ -260,7 +260,8 @@ def run_agent(requirement: str, cases_dir: str, runs_dir: str, case_hint: Option
     try:
         # 1. requirement -> spec
         def do_spec():
-            parsed = reqspec.parse_requirement(requirement, use_llm=use_llm)
+            hint = case_hint if (case_hint and case_hint in reqspec.TEMPLATES) else None
+            parsed = reqspec.parse_requirement(requirement, use_llm=use_llm, template=hint)
             tid = parsed["template"]
             params = parsed["params"]
             if case_hint and case_hint in reqspec.TEMPLATES:

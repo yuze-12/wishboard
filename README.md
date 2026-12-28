@@ -392,7 +392,7 @@ python -m lceda_sim_agent agent list
 - **Web API 全流程**：`POST /api/run` → `waiting_approval`（report_html + downloads）→ `POST /api/approve` → `done`。
 - **测试**：`tests/test_agent_flow.py` 13 项（规则解析、spec 渲染、md/html、图表、Web API、规则模式实时运行）。
 
-**限制**：模板库目前只有 3 个电路（不自动发明拓扑）；LLM 只负责“选模板 + 提炼参数 + 写方案描述/注意事项”，约束表达式由模板确定性渲染；C2/C3 未定义 PCB 布局；C1 未加连接器。
+**限制**：模板库目前只有 3 个电路（不自动发明拓扑）；LLM 只负责“选模板 + 提炼参数 + 写方案描述/注意事项”，约束表达式由模板确定性渲染；**需求不属于这 3 类时不会硬套模板**（LLM 返回 `none` 或规则关键词 0 命中即报 `NoTemplateError`，Web 显示“没有匹配到电路模板”并停止）；左侧下拉框可手动强制选模板（仍从文本提取该模板参数）；C2/C3 未定义 PCB 布局；C1 未加连接器。
 
 ## 任意工程自动出板（2026-12-28）
 

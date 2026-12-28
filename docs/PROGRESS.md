@@ -468,3 +468,9 @@ ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通
 - **人工映射**：`pcb_from_project(footprint_map={"R7":"C25804"})`；CLI `--footprint-map R7=C25804,U9=C7426`；MCP `footprint_map`；Web「手动指定料号（可选）」输入框。指定了料号但查不到/无封装 → 记 `failed`（不回落搜索）；
 - **匹配增强**：值缺省时用“像料号的符号名”（如 `LM358`、`NE5532`）兜底；查询在值匹配失败后再补一条「类别+封装」查询（R/C/L/D/Q/U 仍严格校验值，不会配错值）；`J` 类排针按脚数生成 `排针 2.54 N` / `1xN` 查询；
 - **验证**：C2 副本注入未知类别且无值的 `Z99` → `footprint_blocked=true`、`error` 含 `Z99`、`stages.auto=None`、无产物文件、`unresolved=[{ref: Z99, reason: unknown category and empty value..., suggest: ...}]`；随后 `footprint_map={"Z99":"C25804"}` 重跑 → `source=explicit`、`R0603/C25804`、9 器件出板通过（测试 67 s）；原 R99 场景回归通过。
+
+### 补充：无模板匹配不再静默套 C1（2026-12-28，v0.6.2）
+
+- `reqspec.py`：新增 `NoTemplateError`；`_rule_parse` 关键词 0 命中时不再默认回落 `c1_ne5532_amp` 而是抛错；`SYSTEM_PROMPT` 要求 LLM 遇到不属于放大/带通/低通的电路返回 `{"template":"none","reason":...}`；`parse_requirement(..., template=None)` 支持强制模板（下拉框选中时仍从文本提取该模板参数）；
+- `agentflow.py` 的 `do_spec` 把 `case_hint` 作为强制模板传入；Web 卡片加说明文字（模板=预置电路工程，仅 3 个，任意原理图出板用「任意工程出 PCB」）；
+- 实测：需求「做一个 555 定时器 LED 闪烁灯，1Hz，3.3V 供电」→ 运行失败并提示“没有匹配到电路模板：…属于脉冲/定时振荡类…需要 555 模板”（不再跑成 NE5532 放大）；强制模板 +「中心频率 25kHz，Q=8，增益 1.5」→ c2 参数 25000/8/1.5；C1 正常需求仍走到 waiting_approval；`tests/test_agent_flow.py` 15 项通过。
