@@ -5,7 +5,7 @@
 
 **参赛话题：`#嘉立创EDA AI生态热身赛`** ｜ 赛道：**AI Agent 赛道** ｜ 周期：2026-12-25 ~ 2027-02-12
 
-> 当前状态：**W6 完成（2026-12-25）+ Agent 封装（2026-12-26）+ PCB 出板（2026-12-28）+ Web Agent（2026-12-28）** —— W1 桥接/3 个 `.eprj3` 案例；W2 网表→IR→模型→ngspice；W3 仿真+指标+约束门禁；W4 优化（C2 → 75k/357/169k）+ 容差蒙特卡洛（C3）；W5 回写+复验（偏差 0）+ 门禁回滚（校验和一致）+ YAML 流程；W6 一键复现（19/19）+ 多模型矩阵（DeepSeek 2 模型 6/6）+ 架构/流程图；**Agent 层**：`AGENTS.md` + `mcp_server.py`（15 工具）+ WorkBuddy 插件；**PCB**：C1 原理图 → 30×20 mm 板 → 自动布线 → DRC 0 违规 → Gerber/BOM/坐标/板图；**Web Agent**：输入需求 → AI 提炼指标 → 仿真/优化循环 → 技术报告（图表/原理图/BOM/注意事项）→ 用户确认 → 回写复验 → PCB → 制造包（深色科技风界面 `web/start.bat`）。
+> 当前状态：**W6 完成（2026-12-25）+ Agent 封装（2026-12-26）+ PCB 出板（2026-12-28）+ Web Agent（2026-12-28）+ 通用 PCB（2026-12-28）** —— W1 桥接/3 个 `.eprj3` 案例；W2 网表→IR→模型→ngspice；W3 仿真+指标+约束门禁；W4 优化（C2 → 75k/357/169k）+ 容差蒙特卡洛（C3）；W5 回写+复验（偏差 0）+ 门禁回滚（校验和一致）+ YAML 流程；W6 一键复现（19/19）+ 多模型矩阵（DeepSeek 2 模型 6/6）+ 架构/流程图；**Agent 层**：`AGENTS.md` + `mcp_server.py`（16 工具）+ WorkBuddy 插件；**PCB**：C1 原理图 → 30×20 mm 板 → 自动布线 → DRC 0 违规 → Gerber/BOM/坐标/板图；**Web Agent**：输入需求 → AI 提炼指标 → 仿真/优化循环 → 技术报告（图表/原理图/BOM/注意事项）→ 用户确认 → 回写复验 → PCB → 制造包（深色科技风界面 `web/start.bat`）；**通用 PCB**：任意 `.eprj3` → 自动布局 → 自动板框 → 自动布线 → DRC → Gerber（`pcb-project` / `pcb_project` / Web 卡片）。
 > 进度与周报见 [`docs/PROGRESS.md`](docs/PROGRESS.md)，目标验收表见 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)，复现说明 [`docs/REPRODUCE.md`](docs/REPRODUCE.md)，多模型矩阵 [`docs/MODEL_MATRIX.md`](docs/MODEL_MATRIX.md)，架构 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，完整任务书 [`docs/TASK.md`](docs/TASK.md)，AI 使用契约 [`AGENTS.md`](AGENTS.md)。
 
 ## 它解决什么问题
@@ -195,6 +195,7 @@ lceda-sim-agent/
 │       ├── pcb_place.js          # 按布局坐标摆放器件
 │       ├── pcb_route.js          # 极速自动布线 + DRC（check + 明细）
 │       ├── pcb_export.js         # 导出 Gerber/BOM/坐标/3D/板图截图
+│       ├── pcb_auto.js           # 任意工程：同步 → 自动布局 → 扩散 → 自动板框
 │       ├── export_sch_png.js     # 导出原理图 PNG（报告用）
 │       ├── create_project.js     # 新建 .eprj3 工程并打开原理图页
 │       ├── activate_schematic.js # 打开已有工程时激活原理图页
@@ -392,6 +393,32 @@ python -m lceda_sim_agent agent list
 
 **限制**：模板库目前只有 3 个电路（不自动发明拓扑）；LLM 只负责“选模板 + 提炼参数 + 写方案描述/注意事项”，约束表达式由模板确定性渲染；C2/C3 未定义 PCB 布局；C1 未加连接器。
 
+## 任意工程自动出板（2026-12-28）
+
+**一句话**：给任意嘉立创EDA 工程（`.eprj3`，原理图器件都有封装）→ 自动同步到 PCB → **自动布局** → **自动决定板框尺寸** → 自动布线 → DRC → Gerber/BOM/坐标/板图/制造包 zip。不需要 `case.json`，不需要手写坐标。
+
+**入口**：
+- CLI：`python -m lceda_sim_agent pcb-project <路径/工程目录/工程名>`（`--width-mm/--height-mm` 强制板框、`--spread` 扩散系数默认 1.35、`--no-layout` 保留现有布局、`--margin-mm` 边距）
+- MCP：`pcb_project(project=..., width_mm=..., height_mm=..., spread=...)`
+- Web：左下「任意工程出 PCB」卡片，或 `POST /api/pcb {project}` → `GET /api/pcb/<job_id>`
+
+**流程**（约 35 秒，全在 LCEDA 里完成）：
+
+| 阶段 | 做什么 | 关键 API |
+|---|---|---|
+| sync | 把原理图器件/封装/网络同步到 PCB | `pcb_Document.importChanges(undefined, true)` |
+| layout | LCEDA 自动布局（作业模型）→ 按 `spread` 以质心为中心扩散，留出布线/焊接间距 | `startAutoLayout` + `getAutoJobStatus` + `pcb_PrimitiveComponent.modify` |
+| outline | 取所有器件包围盒 → 板框 = 包围盒 + 边距（默认 1.5 mm），最小 20×15 mm，按 0.1 mm 取整；旧板框替换 | `pcb_Primitive.getPrimitivesBBox` + `pcb_MathPolygon.createPolygon` + `pcb_PrimitivePolyline.create` |
+| route | 清空旧走线 → 极速自动布线 → DRC（布尔 + 明细） | `clearRouting` + `startAutoRouting` + `pcb_Drc.check/checkDetailed` |
+| export | Gerber zip / BOM xlsx / 贴片坐标 csv / 板图 png / 可选 STEP → `runs/pcb/<name>_<ts>/` + 制造包 zip + `pcb.json` | `pcb_ManufactureData.*` |
+
+**实测（真实运行）**：
+- C2 副本（8 器件、空 PCB）：自动布局 3.6 s → 板框 **20×18.7 mm** → 布线 3.9 s（10 过孔 + 70 导线）→ **DRC 0 违规** → Gerber/BOM/坐标/板图/zip；
+- C1 副本（9 器件）：自动布局 2.9 s → 板框 **20×20.7 mm** → 布线 3.9 s（10 过孔 + 85 导线）→ **DRC 0 违规**；
+- Web `POST /api/pcb`（C1 副本）：9 器件 → 20×20.1 mm → 8 过孔 + 82 导线 → DRC 0 → 返回 png/zip 链接。
+
+**限制**：自动布局偏紧凑（`spread` 调大可加间距）；丝印位号可能压焊盘；无铺铜、无安装孔、无机械/电流约束；多页原理图、电源/差分/高速等复杂板仍需人工复核；会修改该工程的 PCB（建议先复制工程或备份）。
+
 ## PCB 出板（2026-12-28）
 
 **命令**：`python -m lceda_sim_agent pcb c1_ne5532_amp`（或流程 `flow run c1_pcb_fab`：快照 → 仿真门禁 → PCB → 报告，失败自动回滚；MCP 工具 `pcb_build`）。
@@ -437,7 +464,7 @@ python -m lceda_sim_agent agent list
 ## 已知限制（W6 + Agent + PCB + Web 阶段）
 
 - **需求解析只支持 3 个模板电路**（C1 放大 / C2 带通 / C3 低通），不会自动发明新拓扑；新电路需先加模板与 `case.json`；
-- **PCB 仅 C1 已通**（30×20 mm、9 器件、自动布线、DRC 0、Gerber/BOM/坐标/板图）；C2/C3 尚未定义 `board` 布局；C1 还没有加输入/输出/电源连接器（J1/J2/J3），无铺铜、无丝印整理；
+- **PCB**：任意 `.eprj3` 工程可用 `pcb-project` / `pcb_project` 自动出板（自动布局 + 自动板框 + 布线 + DRC + Gerber）；自动布局偏紧凑（`spread` 可调）、丝印可能压焊盘、无铺铜/安装孔；案例固定布局板 `pcb_build` 目前仅 C1 已通（C2/C3 未定义 `board`），C1 还没有加输入/输出/电源连接器（J1/J2/J3）；
 - **Web Agent 需本机运行**（lceda-pro + ngspice）；LLM 需要环境变量 key（`DEEPSEEK_API_KEY` 等，未设置时自动退回规则解析）；`web/server.py` 只监听 `127.0.0.1`；
 - **A9 多模型兼容仅 1/3 家厂商**（DeepSeek）；需要其他厂商 API key 才能补齐矩阵；
 - **回写只改器件的 `Value` 字段**（原理图/仿真值），BOM 里的 `Supplier Part`（立创料号）仍是原器件料号；真实下单前需要把料号也换成同阻值的 E96 料号——列为后续改进；

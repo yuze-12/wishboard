@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # server inside the plugin folder and points LCEDA_SIM_ROOT / LCEDA_SIM_PYTHON here.
 ROOT = os.environ.get("LCEDA_SIM_ROOT") or HERE
 PY = os.environ.get("LCEDA_SIM_PYTHON") or sys.executable
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 
 if os.name == "nt":
     _si = subprocess.STARTUPINFO()
@@ -250,6 +250,7 @@ RECIPES = [
     {"say": "给 C1 画 PCB 并出 Gerber（同步→布局→自动布线→DRC→导出）", "do": "pcb_build(case='c1_ne5532_amp')"},
     {"say": "只同步 PCB 并检查布局布线（不导出）", "do": "pcb_build(case='c1_ne5532_amp', stages='prep,place,route')"},
     {"say": "看 C1 的板子/制造包在哪", "do": "case_info(case='c1_ne5532_amp') → pcb.fab_zip / files（fab/pcb.png、Gerber、BOM、positions）"},
+    {"say": "给任意一个嘉立创EDA 工程出 PCB（不用 case.json，自动布局+自动板框+布线+DRC+Gerber）", "do": "pcb_project(project='C:/path/to/xxx.eprj3') 或 pcb_project(project='工程名')"},
 ]
 
 RULES = [
@@ -259,6 +260,7 @@ RULES = [
     "默认 save=false（不覆盖 cases/<id>/ 下已提交的基线产物）；用户明确要求更新基线时才 save=true。",
     "汇报格式：一句结论 + 关键数字（前→后）+ 产物路径。",
     "PCB 操作会改工程（同步/布局/布线）：优先走流程 sim_flow_run(flow='c1_pcb_fab')（带快照 + 仿真门禁 + DRC 门禁 + 失败回滚）；直接 pcb_build 前先告知用户；DRC 失败如实报告违规明细。",
+    "pcb_project 面向任意 .eprj3 工程：会自动布局（LCEDA startAutoLayout + 扩散系数 spread）、按器件包围盒自动定板框、自动布线、DRC、导出 Gerber/BOM/坐标/板图到 runs/pcb/<name>_<ts>/；会修改该工程（新板框/布局/走线），调用前告知用户。",
     "NE5532 是行为级模型不是 TI 官方模型；新器件需先在 models.py 加映射。",
 ]
 
@@ -270,13 +272,14 @@ def guide():
         "name": "lceda-sim-agent",
         "version": VERSION,
         "root": ROOT,
-        "purpose": "嘉立创EDA (.eprj3) 工程：SPICE 仿真验证 → 约束门禁 → E96 优化 → 容差蒙特卡洛 → 回写原理图 → 复验 → 失败回滚 → PCB 布局/自动布线/DRC → Gerber/BOM/坐标",
+        "purpose": "嘉立创EDA (.eprj3) 工程：SPICE 仿真验证 → 约束门禁 → E96 优化 → 容差蒙特卡洛 → 回写原理图 → 复验 → 失败回滚 → PCB（任意工程自动布局/自动板框/自动布线/DRC）→ Gerber/BOM/坐标",
         "cases": cases,
         "flows": (flows or {}).get("flows") or [],
         "recipes": RECIPES,
         "rules": RULES,
         "limits": [
-            "PCB 已支持 C1（30×20 mm、9 器件、自动布线、DRC 0、Gerber/BOM/坐标/板图）；C2/C3 尚未定义 board 布局（case.json 里没有 board 字段）",
+            "PCB：任意 .eprj3 工程可用 pcb_project 自动布局（LCEDA 自动布局引擎 + 扩散）+ 自动板框（器件包围盒 + 边距，最小 20×15 mm）+ 自动布线 + DRC + Gerber；C1/C2/C3 的固定布局板仍用 pcb_build（C1 30×20 mm 已通，C2/C3 未定义 board）",
+            "自动布局偏紧凑（spread 默认 1.35 可调大）；丝印位号可能压焊盘，未做铺铜/安装孔/机械约束；复杂板（多页/电源/差分/高速）仍需人工复核",
             "NE5532 行为级模型（GBW 10 MHz、SR 9 V/us、Vos 0.5 mV），非 TI 官方 SPICE 模型",
             "器件映射白名单：R/C/L、NE5532(C7426)、二极管、三极管；未识别会报 unmapped",
             "只支持 3 个已建案例；新电路需先画原理图/写 case.json（含 board.positions_mil），再写 spec/opt_spec/mc_spec；flow 的 case 写死需复制 yaml",
@@ -373,6 +376,16 @@ TOOLS = [
          "step": {"type": "boolean", "default": False, "description": "also export 3D STEP"},
          "force": {"type": "boolean", "default": False, "description": "re-create outline and re-import schematic changes"}},
          "required": ["case"]}},
+    {"name": "pcb_project",
+     "description": "Generic PCB for ANY JLCEDA Pro project (no case.json / layout needed): sync schematic -> LCEDA auto layout (+spread) -> board size derived from component bbox + margin (min 20x15 mm, or width_mm/height_mm) -> "
+                    "ultra-fast autoroute -> DRC -> export Gerber/BOM/pick&place/png -> zip in runs/pcb/<name>_<ts>/. ~35 s. Modifies the project's PCB; tell the user first.",
+     "inputSchema": {"type": "object", "properties": {
+         "project": {"type": "string", "description": ".eprj3 path, project dir, or project name under ~/Documents/LCEDA-Pro/projects"},
+         "width_mm": {"type": "number", "description": "force board width (default: from layout bbox)"},
+         "height_mm": {"type": "number", "description": "force board height (default: from layout bbox)"},
+         "spread": {"type": "number", "default": 1.35, "description": "spread factor around centroid after auto layout"},
+         "step": {"type": "boolean", "default": False}},
+         "required": ["project"]}},
 ]
 
 
@@ -479,6 +492,18 @@ def call_tool(name, a):
         if a.get("force"):
             argv.append("--force")
         data, err = run_cli(argv, timeout=600)
+        return _err(err) if data is None else _ok(data)
+    if name == "pcb_project":
+        argv = ["pcb-project", str(a["project"]), "--json"]
+        if a.get("width_mm"):
+            argv += ["--width-mm", str(a["width_mm"])]
+        if a.get("height_mm"):
+            argv += ["--height-mm", str(a["height_mm"])]
+        if a.get("spread"):
+            argv += ["--spread", str(a["spread"])]
+        if a.get("step"):
+            argv.append("--step")
+        data, err = run_cli(argv, timeout=900)
         return _err(err) if data is None else _ok(data)
     return _err(f"unknown tool {name}")
 

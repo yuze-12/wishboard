@@ -32,6 +32,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from lceda_sim_agent import __version__  # noqa: E402
 from lceda_sim_agent import agentflow as af  # noqa: E402
+from lceda_sim_agent import pcb as pcbmod  # noqa: E402
 from lceda_sim_agent import report as rpt  # noqa: E402
 from lceda_sim_agent import reqspec  # noqa: E402
 
@@ -117,6 +118,31 @@ def run_view(run_id: str):
     return {"state": st, "report_html": report_html, "report_info": info, "downloads": downloads}
 
 
+def pcb_job_view(jid: str):
+    d = os.path.join(RUNS_DIR, "pcb", jid)
+    p = os.path.join(d, "pcb.json")
+    if not os.path.isfile(p):
+        return {"job_id": jid, "status": "running"}
+    res = _read_json(p) or {}
+    status = "done" if res.get("passed") else ("failed" if res.get("error") else "blocked")
+    out = {"job_id": jid, "status": status, "name": res.get("name"), "title": res.get("title"),
+           "project": res.get("project"), "board": res.get("board"), "drc_passed": res.get("drc_passed"),
+           "drc_total": ((res.get("stages") or {}).get("route") or {}).get("drc_total"),
+           "drc_violations": (((res.get("stages") or {}).get("route") or {}).get("drc_violations") or [])[:10],
+           "writeback": ((res.get("stages") or {}).get("route") or {}).get("writeback"),
+           "layout": ((res.get("stages") or {}).get("auto") or {}).get("layout"),
+           "layout_ms": ((res.get("stages") or {}).get("auto") or {}).get("layout_ms"),
+           "components": ((res.get("stages") or {}).get("auto") or {}).get("count"),
+           "route_ms": ((res.get("stages") or {}).get("route") or {}).get("route_ms"),
+           "seconds": res.get("seconds"), "error": res.get("error"), "files": res.get("files") or []}
+    if os.path.isfile(os.path.join(d, "pcb.png")):
+        out["png_url"] = f"/api/pcbasset/{jid}/pcb.png"
+    if res.get("fab_zip") and os.path.isfile(res["fab_zip"]):
+        rel = os.path.relpath(res["fab_zip"], ROOT).replace("\\", "/")
+        out["zip_url"] = "/api/file?path=" + urllib.parse.quote(rel)
+    return out
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "LcedaSimAgent/" + __version__
 
@@ -191,6 +217,18 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(404, {"error": "not found"})
                 dl = os.path.splitext(fp)[1].lower() not in (".png", ".svg", ".jpg", ".md", ".html")
                 return self._file(fp, download=dl)
+            if path.startswith("/api/pcbasset/"):
+                parts = path.split("/")
+                jid = parts[3] if len(parts) > 3 else ""
+                rel = "/".join(parts[4:])
+                base = os.path.abspath(os.path.join(RUNS_DIR, "pcb", jid))
+                fp = os.path.abspath(os.path.join(base, rel))
+                if not fp.startswith(base + os.sep) or not os.path.isfile(fp):
+                    return self._send(404, {"error": "not found"})
+                return self._file(fp)
+            if path.startswith("/api/pcb/"):
+                jid = path.split("/")[-1]
+                return self._send(200, pcb_job_view(jid))
             if path == "/api/file":
                 rel = (qs.get("path") or [""])[0]
                 fp = os.path.abspath(os.path.join(ROOT, rel))
@@ -251,6 +289,31 @@ class Handler(BaseHTTPRequestHandler):
 
                 threading.Thread(target=worker2, daemon=True).start()
                 return self._send(200, {"ok": True, "run_id": rid})
+            if path == "/api/pcb":
+                project = (body.get("project") or "").strip()
+                if not project:
+                    return self._send(400, {"error": "project is empty"})
+                with _LOCK:
+                    jid = "pcb_" + time.strftime("%Y%m%d_%H%M%S")
+                    n = 1
+                    while jid in _BUSY or os.path.isdir(os.path.join(RUNS_DIR, "pcb", jid)):
+                        n += 1
+                        jid = "pcb_" + time.strftime("%Y%m%d_%H%M%S") + f"_{n}"
+                    _BUSY.add(jid)
+
+                def worker_pcb():
+                    try:
+                        pcbmod.pcb_from_project(project, out_dir=os.path.join(RUNS_DIR, "pcb", jid),
+                                                width_mm=body.get("width_mm") or None,
+                                                height_mm=body.get("height_mm") or None,
+                                                spread=float(body.get("spread") or 1.35),
+                                                log=lambda *a, **k: None)
+                    finally:
+                        with _LOCK:
+                            _BUSY.discard(jid)
+
+                threading.Thread(target=worker_pcb, daemon=True).start()
+                return self._send(200, {"job_id": jid})
             return self._send(404, {"error": "not found"})
         except Exception as e:  # noqa: BLE001
             return self._send(500, {"error": f"{type(e).__name__}: {e}"})

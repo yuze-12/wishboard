@@ -272,11 +272,60 @@
     poll();
   }
 
+  /* ------------------------------------------------------------------ generic pcb */
+  async function startPcb() {
+    const p = $("projPath").value.trim();
+    if (!p) { $("projPath").focus(); return; }
+    $("btnPcb").disabled = true;
+    $("pcbOut").innerHTML = '<div class="pcb-line">已提交：同步原理图 → 自动布局 → 定板框 → 布线 → DRC → Gerber（约 35 秒）…</div>';
+    try {
+      const r = await api("/api/pcb", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project: p })
+      });
+      if (r.error) {
+        $("pcbOut").innerHTML = '<div class="pcb-line">错误：' + esc(r.error) + "</div>";
+        $("btnPcb").disabled = false;
+        return;
+      }
+      pollPcb(r.job_id);
+    } catch (e) {
+      $("pcbOut").innerHTML = '<div class="pcb-line">请求失败：' + esc(e) + "</div>";
+      $("btnPcb").disabled = false;
+    }
+  }
+
+  async function pollPcb(jid) {
+    try {
+      const d = await api("/api/pcb/" + encodeURIComponent(jid));
+      if (d.status === "running") { setTimeout(() => pollPcb(jid), 1500); return; }
+      const b = d.board || {};
+      const lines = [];
+      lines.push("工程：" + esc(d.title || d.name || ""));
+      if (d.status === "done") {
+        lines.push("板框：" + Number(b.width_mm || 0).toFixed(1) + " × " + Number(b.height_mm || 0).toFixed(1) +
+          " mm ｜ 器件 " + d.components + " 个 ｜ 自动布局 " + d.layout_ms + " ms ｜ 布线 " + d.route_ms + " ms");
+        lines.push("布线：" + esc(d.writeback || ""));
+        lines.push("DRC：" + (d.drc_passed ? "通过（0 违规）" : "未通过（违规 " + d.drc_total + "）"));
+      } else {
+        lines.push("状态：" + d.status + (d.error ? " ｜ " + esc(d.error) : ""));
+      }
+      let html = lines.map((t) => '<div class="pcb-line">' + t + "</div>").join("");
+      if (d.png_url) html += '<img src="' + d.png_url + "?t=" + Date.now() + '" alt="pcb">';
+      if (d.zip_url) html += '<div style="margin-top:6px"><a href="' + d.zip_url + '" target="_blank">下载制造包 zip</a></div>';
+      $("pcbOut").innerHTML = html;
+      $("btnPcb").disabled = false;
+    } catch (e) {
+      setTimeout(() => pollPcb(jid), 2000);
+    }
+  }
+
   /* ------------------------------------------------------------------ init */
   async function init() {
     $("btnRun").addEventListener("click", startRun);
     $("btnApprove").addEventListener("click", () => approve(true));
     $("btnReject").addEventListener("click", () => approve(false));
+    $("btnPcb").addEventListener("click", startPcb);
     $("req").addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") startRun(); });
     try {
       const b = await api("/api/bootstrap");

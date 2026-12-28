@@ -48,8 +48,8 @@ def main():
         tl = rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         names = [t["name"] for t in tl["result"]["tools"]]
         print("tools:", len(names), names)
-        assert len(names) == 15
-        assert "pcb_build" in names
+        assert len(names) == 16
+        assert "pcb_build" in names and "pcb_project" in names
 
         g = call(3, "sim_guide")
         print("guide: cases", [c["case"] for c in g["cases"]], "flows",

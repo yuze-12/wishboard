@@ -16,7 +16,7 @@ PLUGIN = os.path.join(os.path.expanduser("~"), ".workbuddy-ai", "plugins", "mark
 EXPECTED_TOOLS = [
     "sim_guide", "list_cases", "case_info", "sim_run", "sim_optimize", "sim_montecarlo",
     "sim_flow_list", "sim_flow_run", "sim_flow_status", "sim_flow_resume",
-    "lceda_doctor", "lceda_search", "lceda_build", "lceda_inspect", "pcb_build",
+    "lceda_doctor", "lceda_search", "lceda_build", "lceda_inspect", "pcb_build", "pcb_project",
 ]
 
 

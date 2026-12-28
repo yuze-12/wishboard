@@ -83,5 +83,54 @@ class TestPcbLive(unittest.TestCase):
         self.assertTrue(os.path.exists(res["fab_zip"]))
 
 
+class TestPcbGeneric(unittest.TestCase):
+    def test_resolve_project(self):
+        from lceda_sim_agent.pcb import resolve_project
+        p = resolve_project(os.path.join(ROOT, "cases", "c1_ne5532_amp", "project"))
+        self.assertTrue(p.lower().endswith(".eprj3"))
+        self.assertTrue(os.path.isfile(p))
+
+    def test_pcb_auto_js(self):
+        p = os.path.join(ROOT, "src", "lceda_sim_agent", "js", "pcb_auto.js")
+        txt = open(p, encoding="utf-8").read()
+        for needle in ("startAutoLayout", "getPrimitivesBBox", "createPolygon", "spread"):
+            self.assertIn(needle, txt)
+
+    def test_cli_registered(self):
+        from lceda_sim_agent import cli
+        import io
+        import contextlib
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            try:
+                cli.main(["--help"])
+            except SystemExit:
+                pass
+        self.assertIn("pcb-project", buf.getvalue())
+        self.assertIn("agent", buf.getvalue())
+
+    def test_live_generic_project(self):
+        """Generic pipeline on a fresh copy of a real project (auto layout + auto board + route + DRC + export)."""
+        from lceda_sim_agent.pcb import pcb_from_project
+        src = os.path.join(os.path.expanduser("~"), "Documents", "LCEDA-Pro", "projects", "C2 二阶带通 20k")
+        if not os.path.isdir(src):
+            self.skipTest("C2 LCEDA project not present on this machine")
+        import shutil
+        import time as _t
+        ts = _t.strftime("%Y%m%d_%H%M%S")
+        probe = os.path.join(ROOT, "runs", "pcb", f"_test_src_{ts}")
+        out = os.path.join(ROOT, "runs", "pcb", f"_test_out_{ts}")
+        shutil.copytree(src, probe)
+        res = pcb_from_project(probe, out_dir=out, log=lambda *a, **k: None)
+        self.assertIsNone(res.get("error"))
+        self.assertTrue(res["passed"], res.get("error"))
+        self.assertTrue(res["drc_passed"])
+        self.assertGreaterEqual(res["board"]["width_mm"], 19.9)
+        self.assertGreaterEqual(res["board"]["height_mm"], 14.9)
+        self.assertEqual(res["stages"]["auto"]["count"], 8)
+        self.assertEqual(res["stages"]["auto"]["layout"], "completed")
+        self.assertTrue(res.get("fab_zip") and os.path.exists(res["fab_zip"]))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

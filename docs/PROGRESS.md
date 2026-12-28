@@ -391,3 +391,34 @@ ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通
 - C1 加连接器 J1/J2/J3 并重新出板；C2/C3 定义 `board` 布局 → 三案例全部“需求→报告→PCB”；
 - 模板库扩充（如 3 阶低通、差分放大、电压跟随+缓冲）与拓扑规则检查（ERC + 节点度数/直流回路）；
 - 录屏演示（用 Web Agent）、README 定稿、`docs/SUBMIT.md`、GitHub 推送、报名。
+
+---
+
+## 通用 PCB：任意原理图自动出板（2026-12-28）
+
+### 做了什么
+
+- `js/pcb_auto.js`：任意工程 PCB 预处理 —— `importChanges` 同步原理图 → `startAutoLayout` 自动布局（作业模型）→ 按 `spread`（默认 1.35）以质心扩散 → `getPrimitivesBBox` 取器件包围盒 → 板框 = 包围盒 + 边距（默认 1.5 mm，最小 20×15 mm，0.1 mm 取整，旧板框替换）；
+- `pcb.py` 新增 `resolve_project()`（接受 .eprj3 / 工程目录 / 工程名）与 `pcb_from_project()`（sync → auto layout → outline → route → DRC → export → zip，输出到 `runs/pcb/<name>_<ts>/`）；
+- CLI `pcb-project <path> [--width-mm --height-mm --margin-mm --spread --no-layout --step --json]`；MCP 新工具 `pcb_project`（共 16 个）；Web 新卡片「任意工程出 PCB」+ `POST /api/pcb`、`GET /api/pcb/<job>`、`/api/pcbasset/`；插件升 1.2.0；版本 0.5.0。
+
+### 验证结果（真实运行）
+
+| 场景 | 结果 |
+|---|---|
+| C2 副本（8 器件，空 PCB） | 同步 8 器件 → 自动布局 3.6 s → 板框 20×18.7 mm → 布线 3.9 s（10 过孔 + 70 导线）→ DRC 0 → Gerber/BOM/坐标/板图/zip |
+| C1 副本（9 器件） | 自动布局 2.9 s → 板框 20×20.7 mm → 布线 3.9 s（10 过孔 + 85 导线）→ DRC 0 |
+| Web `POST /api/pcb`（C1 副本） | 9 器件 → 20×20.1 mm → 8 过孔 + 82 导线 → DRC 0 → 返回 png/zip 链接 |
+| 布局观感 | 扩散后器件有间距、走线清晰（C2 板图已人工查看） |
+
+### 踩过的坑与解法
+
+1. `startAutoLayout({})` 无参数即可用（4.1.79+），返回 jobId，轮询 `getAutoJobStatus`；不扩散时器件贴太紧 → 加 `spread`（绕质心缩放坐标，`modify` 保留 rotation/layer）；
+2. 服务器用 `&` 在 shell 里启动时子进程 `lceda-pro open` 返回 rc=5（无输出）→ 用正规后台方式启动即正常；`web/start.bat` 是 `start "" python` 不受影响；
+3. `pcb_from_project` 的 `pcb.json` 先于 zip 生成导致 `fab_zip` 为空 → 生成 zip 后再写一次 pcb.json。
+
+### 下一步
+
+- 自动布局质量：可加“大器件优先/连接度聚类”的后处理，或允许用户传 `--spread` / 板框；
+- 三案例统一：C1/C2/C3 都可用 `pcb-project` 出板（`pcb_build` 固定布局保留给 C1）；
+- 录屏演示（Web Agent + 任意工程出板）、`docs/SUBMIT.md`、GitHub 推送、报名。

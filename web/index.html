@@ -62,6 +62,16 @@
         <div class="card-title"><span class="idx">03</span> 关键指标</div>
         <div id="metrics" class="metrics"></div>
       </div>
+
+      <div class="card">
+        <div class="card-title"><span class="idx">P</span> 任意工程出 PCB（自动布局 · 自动板框）</div>
+        <input id="projPath" class="input" placeholder=".eprj3 路径 / 工程目录 / 工程名，例如 C:/.../xxx.eprj3">
+        <div class="row between" style="margin-top:10px">
+          <span class="hint">同步原理图 → 自动布局 → 定板框 → 布线 → DRC → Gerber</span>
+          <button id="btnPcb" class="btn">出板 →</button>
+        </div>
+        <div id="pcbOut" class="pcb-out"></div>
+      </div>
     </section>
 
     <section class="col-right">

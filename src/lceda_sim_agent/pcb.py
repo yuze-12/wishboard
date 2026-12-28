@@ -38,6 +38,110 @@ def _zip_fab(fab_dir: str, name: str, files: List[str], ts: str) -> str:
     return out
 
 
+def _safe_name(name: str) -> str:
+    import re
+    s = re.sub(r"[^0-9A-Za-z_\-]+", "_", name).strip("_")
+    return s or "project"
+
+
+def resolve_project(project: str) -> str:
+    """Accept a .eprj3 path, a project directory, or a project name under ~/Documents/LCEDA-Pro/projects."""
+    p = os.path.abspath(os.path.expanduser(project))
+    if os.path.isfile(p) and p.lower().endswith(".eprj3"):
+        return p
+    if os.path.isdir(p):
+        cands = [os.path.join(p, f) for f in os.listdir(p) if f.lower().endswith(".eprj3")]
+        if not cands:
+            raise RuntimeError(f"no .eprj3 in directory: {p}")
+        base = os.path.basename(p.rstrip("\\/")) + ".eprj3"
+        for c in cands:
+            if os.path.basename(c) == base:
+                return c
+        return sorted(cands)[0]
+    alt = os.path.join(os.path.expanduser("~"), "Documents", "LCEDA-Pro", "projects", project)
+    if os.path.isdir(alt):
+        return resolve_project(alt)
+    raise RuntimeError(f"project not found: {project}")
+
+
+def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Optional[float] = None,
+                     height_mm: Optional[float] = None, layout: str = "auto", margin_mm: float = 1.5,
+                     min_w_mm: float = 20.0, min_h_mm: float = 15.0, replace_outline: bool = True,
+                     timeout_s: int = 180, step: bool = False, spread: float = 1.35, log=print) -> Dict[str, Any]:
+    """Generic PCB pipeline for ANY JLCEDA Pro project (no case.json / board layout needed).
+
+    sync schematic -> auto layout (LCEDA engine) -> board outline from component bbox (+margin)
+    -> autoroute -> DRC -> Gerber/BOM/Pick&Place/png -> zip.  Outputs go to runs/pcb/<name>_<ts>/
+    (or out_dir) and are NOT written back into the repo cases.
+    """
+    eprj = resolve_project(project)
+    raw_name = os.path.splitext(os.path.basename(eprj))[0]
+    name = _safe_name(raw_name)
+    ts = time.strftime("%Y%m%d_%H%M%S")
+    out_dir = os.path.abspath(out_dir or os.path.join("runs", "pcb", f"{name}_{ts}"))
+    os.makedirs(os.path.join(out_dir, "gerber"), exist_ok=True)
+    res: Dict[str, Any] = {
+        "name": name, "title": raw_name, "project": eprj, "ts": ts, "out_dir": out_dir,
+        "stages": {"auto": None, "route": None, "export": None}, "board": None, "files": [],
+        "fab_zip": None, "drc_passed": None, "passed": False, "error": None, "seconds": 0.0,
+    }
+    t0 = time.time()
+    lc = Lceda()
+    sid = None
+    try:
+        sid = lc.open(eprj, headless=True)
+        log("[auto] sync schematic -> auto layout -> board outline ...")
+        args = {"margin_mil": round(float(margin_mm) * 1000.0 / 25.4, 1),
+                "min_w_mil": round(float(min_w_mm) * 1000.0 / 25.4, 1),
+                "min_h_mil": round(float(min_h_mm) * 1000.0 / 25.4, 1),
+                "layout": (layout != "none"), "replace_outline": bool(replace_outline),
+                "spread": float(spread)}
+        if width_mm:
+            args["width_mil"] = round(float(width_mm) * 1000.0 / 25.4, 1)
+        if height_mm:
+            args["height_mil"] = round(float(height_mm) * 1000.0 / 25.4, 1)
+        auto = lc.invoke_file(sid, "pcb_auto.js", args, timeout_ms=240000)
+        res["stages"]["auto"] = auto
+        res["board"] = auto.get("board")
+        log(f"[auto] components={auto.get('count')} layout={auto.get('layout')} ({auto.get('layout_ms')} ms) "
+            f"board={auto.get('board', {}).get('width_mm'):.1f}x{auto.get('board', {}).get('height_mm'):.1f} mm")
+        log("[route] autoroute + DRC ...")
+        route = lc.invoke_file(sid, "pcb_route.js", {"timeout_s": int(timeout_s), "rules": {}, "skip_nets": []},
+                               timeout_ms=(int(timeout_s) + 120) * 1000)
+        res["stages"]["route"] = route
+        res["drc_passed"] = bool(route.get("drc_passed"))
+        log(f"[route] autoroute={route.get('autoroute')} route_ms={route.get('route_ms')} "
+            f"drc_passed={route.get('drc_passed')} drc_total={route.get('drc_total')} {route.get('writeback', '')}")
+        log("[export] gerber / BOM / pick&place / screenshot ...")
+        exp = lc.invoke_file(sid, "pcb_export.js", {"out_dir": out_dir.replace("\\", "/"), "name": name,
+                                                    "step": bool(step)}, timeout_ms=300000)
+        res["stages"]["export"] = exp
+        log(f"[export] ok={exp.get('ok')}")
+    except Exception as e:  # noqa: BLE001
+        res["error"] = f"{type(e).__name__}: {e}"
+        log("[error] " + res["error"])
+    finally:
+        if sid:
+            lc.close(sid, destroy=True)
+
+    for rel in ("gerber/" + name + "-Gerber.zip", "BOM.xlsx", "positions.csv", "pcb.png", "3D.step"):
+        if os.path.isfile(os.path.join(out_dir, rel)):
+            res["files"].append(rel)
+    res["seconds"] = round(time.time() - t0, 1)
+    res["passed"] = bool(res["error"] is None and res["drc_passed"] is True and res["files"])
+    dump_json(os.path.join(out_dir, "pcb.json"), res)
+    if res["files"]:
+        res["fab_zip"] = _zip_fab(out_dir, name, res["files"] + ["pcb.json"], ts)
+        for fn in os.listdir(out_dir):
+            if fn.startswith(name + "_pcb_fab_") and fn.endswith(".zip") and fn != os.path.basename(res["fab_zip"]):
+                try:
+                    os.remove(os.path.join(out_dir, fn))
+                except OSError:
+                    pass
+        dump_json(os.path.join(out_dir, "pcb.json"), res)
+    return res
+
+
 def pcb_build(case_id: str, cases_dir: str, runs_dir: str, stages: Optional[List[str]] = None,
               out_dir: Optional[str] = None, timeout_s: int = 180, step: bool = False,
               force: bool = False, mirror: bool = True, log=print) -> Dict[str, Any]:
