@@ -4,7 +4,7 @@
   const $ = (id) => document.getElementById(id);
   const S = {
     runs: [], detail: {}, rendered: {}, active: null, busy: false, liveId: null,
-    pollTimer: null, wheelAt: 0, boot: null
+    pollTimer: null, wheelAt: 0, boot: null, olderOpen: false
   };
 
   const STEPS = [
@@ -237,6 +237,13 @@
     $("verOlder").disabled = idx >= n - 1;
   }
 
+  function recordHTML(r, idx) {
+    return `<article class="hist-rec ${r.run_id === S.active ? "open" : ""}" data-run="${esc(r.run_id)}">
+        <div class="hist-head" data-run="${esc(r.run_id)}" role="button" tabindex="0">${headerHTML(r, idx)}</div>
+        <div class="hist-body" id="body-${esc(r.run_id)}"></div>
+      </article>`;
+  }
+
   function renderHistory() {
     const box = $("history");
     if (!S.runs.length) {
@@ -244,10 +251,23 @@
       renderNav();
       return;
     }
-    box.innerHTML = S.runs.map((r, i) => `<article class="hist-rec ${r.run_id === S.active ? "open" : ""}" data-run="${esc(r.run_id)}">
-        <div class="hist-head" data-run="${esc(r.run_id)}" role="button" tabindex="0">${headerHTML(r, i)}</div>
-        <div class="hist-body" id="body-${esc(r.run_id)}"></div>
-      </article>`).join("");
+    const latest = S.runs[0];
+    const older = S.runs.slice(1);
+    if (S.active && S.runs.findIndex((r) => r.run_id === S.active) > 0) S.olderOpen = true;
+    let html = "";
+    if (older.length) {
+      html += `<div class="hist-older ${S.olderOpen ? "open" : ""}" id="olderGroup">
+        <div class="older-head" id="olderToggle" role="button" tabindex="0" title="展开/折叠旧版本列表">
+          <span class="chev" id="olderChev">${S.olderOpen ? "▾" : "▸"}</span>
+          <span class="hist-ver">历史版本</span>
+          <span class="older-count">共 ${older.length} 版 · 点击展开查看标题，再点标题查看内容</span>
+          <span class="older-hint">${S.olderOpen ? "点击折叠" : "默认收起"}</span>
+        </div>
+        <div class="hist-older-list">${older.map((r, i) => recordHTML(r, i + 1)).join("")}</div>
+      </div>`;
+    }
+    html += `<div class="hist-latest" id="latestSlot">${recordHTML(latest, 0)}</div>`;
+    box.innerHTML = html;
     renderNav();
     const a = S.active;
     if (a && S.detail[a]) renderBody(a);
@@ -256,6 +276,16 @@
       if (b) b.innerHTML = '<div class="empty">加载中…</div>';
       pollRun(a);
     }
+  }
+
+  function setOlderOpen(flag) {
+    S.olderOpen = !!flag;
+    const g = $("olderGroup");
+    if (g) g.classList.toggle("open", S.olderOpen);
+    const ch = $("olderChev");
+    if (ch) ch.textContent = S.olderOpen ? "▾" : "▸";
+    const hint = g ? g.querySelector(".older-hint") : null;
+    if (hint) hint.textContent = S.olderOpen ? "点击折叠" : "默认收起";
   }
 
   function renderBody(runId) {
@@ -337,6 +367,8 @@
     if (!S.runs.some((r) => r.run_id === runId)) return;
     clearTimeout(S.pollTimer);
     S.active = runId;
+    const idx = S.runs.findIndex((r) => r.run_id === runId);
+    if (idx > 0 && !S.olderOpen) setOlderOpen(true);
     document.querySelectorAll(".hist-rec").forEach((el) => el.classList.toggle("open", el.dataset.run === runId));
     S.runs.forEach((r) => updateHeader(r.run_id));
     renderNav();
@@ -407,7 +439,11 @@
       const domIds = Array.from(document.querySelectorAll(".hist-rec")).map((el) => el.dataset.run);
       const same = domIds.length === S.runs.length && domIds.every((x, i) => x === S.runs[i].run_id);
       if (!same) renderHistory();
-      else { S.runs.forEach((r) => updateHeader(r.run_id)); renderNav(); }
+      else {
+        S.runs.forEach((r) => updateHeader(r.run_id));
+        if (S.active && S.runs.findIndex((r) => r.run_id === S.active) > 0 && !S.olderOpen) setOlderOpen(true);
+        renderNav();
+      }
     } catch (e) { /* ignore */ }
   }
 
@@ -430,6 +466,7 @@
       delete S.rendered[runId];
       S.runs.unshift({ run_id: runId, status: "running", title: "生成中…", requirement: text, case: null, started: nowStamp() });
       S.active = runId;
+      S.olderOpen = false;
       renderHistory();
       const el = document.querySelector(`.hist-rec[data-run="${runId}"]`);
       if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -539,11 +576,15 @@
     $("history").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-act]");
       if (btn) { e.stopPropagation(); approve(btn.dataset.run, btn.dataset.act === "approve"); return; }
+      const tog = e.target.closest(".older-head");
+      if (tog) { setOlderOpen(!S.olderOpen); return; }
       const head = e.target.closest(".hist-head");
       if (head) toggleRun(head.dataset.run);
     });
     $("history").addEventListener("keydown", (e) => {
       if (e.key !== "Enter" && e.key !== " ") return;
+      const tog = e.target.closest && e.target.closest(".older-head");
+      if (tog) { e.preventDefault(); setOlderOpen(!S.olderOpen); return; }
       const head = e.target.closest && e.target.closest(".hist-head");
       if (head) { e.preventDefault(); toggleRun(head.dataset.run); }
     });

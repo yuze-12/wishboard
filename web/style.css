@@ -353,3 +353,22 @@ textarea#req::placeholder { color: #55657f; }
   .hist-cols { grid-template-columns: 1fr; }
   .hist-right .report-body { max-height: none; }
 }
+
+/* ---------- older versions group (collapsed by default) ---------- */
+.hist-latest { display: flex; flex-direction: column; gap: 10px; }
+.hist-older { display: flex; flex-direction: column; gap: 8px; }
+.older-head {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; cursor: pointer; user-select: none;
+  padding: 10px 16px; border: 1px dashed var(--line2); border-radius: 12px;
+  background: rgba(13, 21, 38, .72); color: #a9bcd8; font-size: 12.5px; transition: border-color .15s, color .15s;
+}
+.older-head:hover { border-color: var(--cyan); color: #eafcff; }
+.older-head .chev { color: var(--muted); font-size: 13px; }
+.hist-older.open .older-head { border-style: solid; border-color: var(--line); }
+.hist-older.open .older-head .chev { color: var(--cyan); }
+.older-count { font-size: 12px; color: #9fb2cc; }
+.older-hint { margin-left: auto; font-size: 11px; color: var(--muted); font-family: var(--mono); }
+.hist-older-list { display: none; flex-direction: column; gap: 8px; }
+.hist-older.open .hist-older-list { display: flex; }
+.hist-older-list .hist-rec { box-shadow: none; }
+.hist-older-list .hist-rec.open { box-shadow: 0 12px 34px rgba(0, 0, 0, .38), inset 0 1px 0 rgba(255, 255, 255, .03); }
