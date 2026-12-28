@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  const S = { runId: null, timer: null, boot: null, lastReportHtml: "", busy: false };
+  const S = { runId: null, timer: null, boot: null, lastReportHtml: "", busy: false, liveRunId: null };
 
   const STEPS = [
     { id: "design", label: "AI 自由设计（任意电路：建图 + 仿真迭代）" },
@@ -120,9 +120,19 @@
   /* ------------------------------------------------------------------ metrics */
   function renderMetrics(info, st) {
     const card = $("metricsCard");
-    if (!info || !info.items || !info.items.length) { card.style.display = "none"; return; }
+    const base0 = (info && info.base_metrics) || {};
+    const items0 = (info && info.items) || [];
+    if (!items0.length && !Object.keys(base0).length) { card.style.display = "none"; return; }
     card.style.display = "";
-    const base = info.base_metrics || {}, after = info.after_metrics || {};
+    if (!items0.length) {
+      const cons = (info && (info.constraints || info.base_constraints)) || [];
+      const npass = cons.filter((c) => c.passed).length;
+      const head = `<div class="metric"><div class="m-label">约束门禁</div><div class="m-val">${npass}/${cons.length}</div><div class="m-target">${npass === cons.length && cons.length ? "全部通过" : "有未通过项"}</div><span class="badge ${npass === cons.length && cons.length ? "ok" : "bad"}">${npass === cons.length && cons.length ? "通过" : "未过"}</span></div>`;
+      $("metrics").innerHTML = head + Object.keys(base0).map((k) =>
+        `<div class="metric"><div class="m-label">${esc(k)}</div><div class="m-val">${esc(fmtMetric(k, base0[k]))}</div><div class="m-target">实测</div></div>`).join("");
+      return;
+    }
+    const base = base0, after = info.after_metrics || {};
     const optimized = !!info.optimized;
     $("metrics").innerHTML = info.items.map((it) => {
       const b = base[it.key];
@@ -186,6 +196,12 @@
       $("report").innerHTML = data.report_html;
       S.lastReportHtml = data.report_html;
     }
+    const isLive = !!(S.liveRunId && st.run_id === S.liveRunId);
+    const tag = isLive ? "本次运行" : "历史记录（上次运行）";
+    ["stepsSrc", "metricsSrc", "reportSrc"].forEach((id) => {
+      const el = $(id);
+      if (el) { el.textContent = tag; el.className = "src-tag" + (isLive ? " live" : ""); }
+    });
     const meta = [];
     if (st.run_id) meta.push(st.run_id);
     if (st.status) meta.push("状态：" + st.status);
@@ -234,11 +250,15 @@
     $("btnRun").disabled = true;
     $("approval").classList.add("hidden");
     S.lastReportHtml = "";
-    $("report").innerHTML = '<div class="empty">AI 正在提炼技术指标并运行仿真…</div>';
+    $("report").innerHTML = '<div class="empty">AI 正在自由设计电路、建图并运行仿真迭代…</div>';
     renderSteps(null);
     $("metricsCard").style.display = "none";
     $("downloads").innerHTML = "";
     $("runMeta").textContent = "提交中…";
+    ["stepsSrc", "metricsSrc", "reportSrc"].forEach((id) => {
+      const el = $(id);
+      if (el) { el.textContent = "本次运行（进行中）"; el.className = "src-tag live"; }
+    });
     try {
       const forceDesign = $("forceDesign") ? $("forceDesign").checked : false;
       const r = await api("/api/run", {
@@ -247,6 +267,7 @@
       });
       if (r.error) { $("runMeta").textContent = "错误：" + r.error; S.busy = false; $("btnRun").disabled = false; return; }
       S.runId = r.run_id;
+      S.liveRunId = r.run_id;
       poll();
     } catch (e) {
       $("runMeta").textContent = "请求失败：" + e;

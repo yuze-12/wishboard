@@ -290,3 +290,7 @@ textarea#req::placeholder { color: #55657f; }
 /* ---------- checkbox row (auto footprint) ---------- */
 .chk { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); cursor: pointer; user-select: none; }
 .chk input { accent-color: var(--cyan); width: 14px; height: 14px; margin: 0; }
+
+/* ---------- history / live source tag ---------- */
+.src-tag { margin-left: 8px; font-size: 11px; font-weight: 400; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line2); color: var(--muted); background: rgba(13, 21, 38, .6); }
+.src-tag.live { color: var(--cyan); border-color: rgba(34, 211, 238, .5); }

@@ -178,8 +178,10 @@ class TestWebServer(unittest.TestCase):
 class TestLiveAgentRules(unittest.TestCase):
     def test_c3_rules_run(self):
         """Rule-mode run on C3 (no optimize, no PCB): spec -> sim -> report; then reject."""
+        import tempfile
+        runs_tmp = tempfile.mkdtemp(prefix="lceda_rules_runs_")
         res = af.run_agent("用 NE5532 设计一个 Sallen-Key 二阶低通滤波器，截止频率约 650Hz，通带增益 1.0",
-                           os.path.join(ROOT, "cases"), os.path.join(ROOT, "runs"),
+                           os.path.join(ROOT, "cases"), runs_tmp,
                            use_llm=False, log=lambda *a, **k: None, design="off")
         self.assertEqual(res["status"], "waiting_approval", res.get("error"))
         self.assertEqual(res["case"], "c3_sk_lpf_1k")
@@ -192,7 +194,7 @@ class TestLiveAgentRules(unittest.TestCase):
         md = open(os.path.join(run_dir, "report.md"), encoding="utf-8").read()
         for needle in ("技术指标", "电路方案", "仿真与优化", "BOM", "实物阶段注意事项"):
             self.assertIn(needle, md)
-        rej = af.resume_agent(res["run_id"], os.path.join(ROOT, "cases"), os.path.join(ROOT, "runs"),
+        rej = af.resume_agent(res["run_id"], os.path.join(ROOT, "cases"), runs_tmp,
                               approve=False, log=lambda *a, **k: None)
         self.assertEqual(rej["status"], "rejected")
 
