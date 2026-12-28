@@ -64,10 +64,11 @@
       </div>
 
       <div class="card">
-        <div class="card-title"><span class="idx">P</span> 任意工程出 PCB（自动布局 · 自动板框）</div>
+        <div class="card-title"><span class="idx">P</span> 任意工程出 PCB（自动配封装 · 自动布局 · 自动板框）</div>
         <input id="projPath" class="input" placeholder=".eprj3 路径 / 工程目录 / 工程名，例如 C:/.../xxx.eprj3">
+        <label class="chk" style="margin-top:8px"><input type="checkbox" id="autoFp" checked> 自动配封装（没封装的器件自动匹配立创器件，改原理图前先备份工程）</label>
         <div class="row between" style="margin-top:10px">
-          <span class="hint">同步原理图 → 自动布局 → 定板框 → 布线 → DRC → Gerber</span>
+          <span class="hint">自动配封装 → 同步原理图 → 自动布局 → 定板框 → 布线 → DRC → Gerber</span>
           <button id="btnPcb" class="btn">出板 →</button>
         </div>
         <div id="pcbOut" class="pcb-out"></div>

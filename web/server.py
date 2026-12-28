@@ -125,8 +125,12 @@ def pcb_job_view(jid: str):
         return {"job_id": jid, "status": "running"}
     res = _read_json(p) or {}
     status = "done" if res.get("passed") else ("failed" if res.get("error") else "blocked")
+    fp = res.get("footprint") or {}
     out = {"job_id": jid, "status": status, "name": res.get("name"), "title": res.get("title"),
            "project": res.get("project"), "board": res.get("board"), "drc_passed": res.get("drc_passed"),
+           "footprint": {"assigned": fp.get("assigned") or [], "kept": fp.get("kept"),
+                         "unresolved": fp.get("unresolved") or [], "failed": fp.get("failed") or [],
+                         "error": fp.get("error")},
            "drc_total": ((res.get("stages") or {}).get("route") or {}).get("drc_total"),
            "drc_violations": (((res.get("stages") or {}).get("route") or {}).get("drc_violations") or [])[:10],
            "writeback": ((res.get("stages") or {}).get("route") or {}).get("writeback"),
@@ -307,6 +311,7 @@ class Handler(BaseHTTPRequestHandler):
                                                 width_mm=body.get("width_mm") or None,
                                                 height_mm=body.get("height_mm") or None,
                                                 spread=float(body.get("spread") or 1.35),
+                                                auto_footprint=bool(body.get("auto_footprint", True)),
                                                 log=lambda *a, **k: None)
                     finally:
                         with _LOCK:

@@ -286,3 +286,7 @@ textarea#req::placeholder { color: #55657f; }
   .col-right { position: static; }
   .report-body { max-height: none; }
 }
+
+/* ---------- checkbox row (auto footprint) ---------- */
+.chk { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); cursor: pointer; user-select: none; }
+.chk input { accent-color: var(--cyan); width: 14px; height: 14px; margin: 0; }

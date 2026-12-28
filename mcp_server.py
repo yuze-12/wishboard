@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # server inside the plugin folder and points LCEDA_SIM_ROOT / LCEDA_SIM_PYTHON here.
 ROOT = os.environ.get("LCEDA_SIM_ROOT") or HERE
 PY = os.environ.get("LCEDA_SIM_PYTHON") or sys.executable
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 
 if os.name == "nt":
     _si = subprocess.STARTUPINFO()
@@ -250,7 +250,8 @@ RECIPES = [
     {"say": "给 C1 画 PCB 并出 Gerber（同步→布局→自动布线→DRC→导出）", "do": "pcb_build(case='c1_ne5532_amp')"},
     {"say": "只同步 PCB 并检查布局布线（不导出）", "do": "pcb_build(case='c1_ne5532_amp', stages='prep,place,route')"},
     {"say": "看 C1 的板子/制造包在哪", "do": "case_info(case='c1_ne5532_amp') → pcb.fab_zip / files（fab/pcb.png、Gerber、BOM、positions）"},
-    {"say": "给任意一个嘉立创EDA 工程出 PCB（不用 case.json，自动布局+自动板框+布线+DRC+Gerber）", "do": "pcb_project(project='C:/path/to/xxx.eprj3') 或 pcb_project(project='工程名')"},
+    {"say": "给任意一个嘉立创EDA 工程出 PCB（不用 case.json，自动配封装+自动布局+自动板框+布线+DRC+Gerber）", "do": "pcb_project(project='C:/path/to/xxx.eprj3') 或 pcb_project(project='工程名')"},
+    {"say": "原理图里有没配封装的符号器件，出板前自动配封装", "do": "pcb_project(project='...') 默认自动配封装；只出板不改原理图传 auto_footprint=false"},
 ]
 
 RULES = [
@@ -260,7 +261,7 @@ RULES = [
     "默认 save=false（不覆盖 cases/<id>/ 下已提交的基线产物）；用户明确要求更新基线时才 save=true。",
     "汇报格式：一句结论 + 关键数字（前→后）+ 产物路径。",
     "PCB 操作会改工程（同步/布局/布线）：优先走流程 sim_flow_run(flow='c1_pcb_fab')（带快照 + 仿真门禁 + DRC 门禁 + 失败回滚）；直接 pcb_build 前先告知用户；DRC 失败如实报告违规明细。",
-    "pcb_project 面向任意 .eprj3 工程：会自动布局（LCEDA startAutoLayout + 扩散系数 spread）、按器件包围盒自动定板框、自动布线、DRC、导出 Gerber/BOM/坐标/板图到 runs/pcb/<name>_<ts>/；会修改该工程（新板框/布局/走线），调用前告知用户。",
+    "pcb_project 面向任意 .eprj3 工程：会先自动配封装（原理图里没有封装的器件按位号类别+值+封装线索搜索立创器件库并替换为带封装的器件；改原理图前工程会备份到 <out_dir>/project_backup）、自动布局（LCEDA startAutoLayout + 扩散系数 spread）、按器件包围盒自动定板框、自动布线、DRC、导出 Gerber/BOM/坐标/板图到 runs/pcb/<name>_<ts>/；会修改该工程（原理图封装/新板框/布局/走线），调用前告知用户；自动配封装结果在返回的 footprint 字段（assigned/kept/unresolved/failed，含 net_ok 校验）。",
     "NE5532 是行为级模型不是 TI 官方模型；新器件需先在 models.py 加映射。",
 ]
 
@@ -272,13 +273,14 @@ def guide():
         "name": "lceda-sim-agent",
         "version": VERSION,
         "root": ROOT,
-        "purpose": "嘉立创EDA (.eprj3) 工程：SPICE 仿真验证 → 约束门禁 → E96 优化 → 容差蒙特卡洛 → 回写原理图 → 复验 → 失败回滚 → PCB（任意工程自动布局/自动板框/自动布线/DRC）→ Gerber/BOM/坐标",
+        "purpose": "嘉立创EDA (.eprj3) 工程：SPICE 仿真验证 → 约束门禁 → E96 优化 → 容差蒙特卡洛 → 回写原理图 → 复验 → 失败回滚 → PCB（任意工程自动配封装/自动布局/自动板框/自动布线/DRC）→ Gerber/BOM/坐标",
         "cases": cases,
         "flows": (flows or {}).get("flows") or [],
         "recipes": RECIPES,
         "rules": RULES,
         "limits": [
-            "PCB：任意 .eprj3 工程可用 pcb_project 自动布局（LCEDA 自动布局引擎 + 扩散）+ 自动板框（器件包围盒 + 边距，最小 20×15 mm）+ 自动布线 + DRC + Gerber；C1/C2/C3 的固定布局板仍用 pcb_build（C1 30×20 mm 已通，C2/C3 未定义 board）",
+            "PCB：任意 .eprj3 工程可用 pcb_project 自动配封装（无封装器件按位号+值+封装匹配立创器件并替换，默认 R/C/L/LED 0603；无法匹配的列在 footprint.unresolved）+ 自动布局（LCEDA 自动布局引擎 + 扩散）+ 自动板框（器件包围盒 + 边距，最小 20×15 mm）+ 自动布线 + DRC + Gerber；C1/C2/C3 的固定布局板仍用 pcb_build（C1 30×20 mm 已通，C2/C3 未定义 board）",
+            "自动配封装只处理“没有绑定封装”的器件，不会替换已有封装；多引脚器件按封装焊盘号与符号引脚号一致性校验；匹配失败（值/封装/焊盘数不符）不猜、列为 unresolved；自动配封装改原理图前会把工程备份到 <out_dir>/project_backup",
             "自动布局偏紧凑（spread 默认 1.35 可调大）；丝印位号可能压焊盘，未做铺铜/安装孔/机械约束；复杂板（多页/电源/差分/高速）仍需人工复核",
             "NE5532 行为级模型（GBW 10 MHz、SR 9 V/us、Vos 0.5 mV），非 TI 官方 SPICE 模型",
             "器件映射白名单：R/C/L、NE5532(C7426)、二极管、三极管；未识别会报 unmapped",
@@ -377,13 +379,14 @@ TOOLS = [
          "force": {"type": "boolean", "default": False, "description": "re-create outline and re-import schematic changes"}},
          "required": ["case"]}},
     {"name": "pcb_project",
-     "description": "Generic PCB for ANY JLCEDA Pro project (no case.json / layout needed): sync schematic -> LCEDA auto layout (+spread) -> board size derived from component bbox + margin (min 20x15 mm, or width_mm/height_mm) -> "
-                    "ultra-fast autoroute -> DRC -> export Gerber/BOM/pick&place/png -> zip in runs/pcb/<name>_<ts>/. ~35 s. Modifies the project's PCB; tell the user first.",
+     "description": "Generic PCB for ANY JLCEDA Pro project (no case.json / layout needed): auto-assign footprints to schematic parts that have none (by LCSC id, else by ref prefix + value + package + pin-count; replaced with a matching library device, project backed up first) -> sync schematic -> LCEDA auto layout (+spread) -> board size derived from component bbox + margin (min 20x15 mm, or width_mm/height_mm) -> "
+                    "ultra-fast autoroute -> DRC -> export Gerber/BOM/pick&place/png -> zip in runs/pcb/<name>_<ts>/. ~45-60 s. Modifies the project's schematic (footprints) and PCB; tell the user first.",
      "inputSchema": {"type": "object", "properties": {
          "project": {"type": "string", "description": ".eprj3 path, project dir, or project name under ~/Documents/LCEDA-Pro/projects"},
          "width_mm": {"type": "number", "description": "force board width (default: from layout bbox)"},
          "height_mm": {"type": "number", "description": "force board height (default: from layout bbox)"},
          "spread": {"type": "number", "default": 1.35, "description": "spread factor around centroid after auto layout"},
+         "auto_footprint": {"type": "boolean", "default": True, "description": "auto-assign footprints to schematic parts that have none (default true); false = leave schematic untouched"},
          "step": {"type": "boolean", "default": False}},
          "required": ["project"]}},
 ]
@@ -501,6 +504,8 @@ def call_tool(name, a):
             argv += ["--height-mm", str(a["height_mm"])]
         if a.get("spread"):
             argv += ["--spread", str(a["spread"])]
+        if a.get("auto_footprint") is False:
+            argv.append("--no-auto-footprint")
         if a.get("step"):
             argv.append("--step")
         data, err = run_cli(argv, timeout=900)

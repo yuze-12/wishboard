@@ -277,11 +277,12 @@
     const p = $("projPath").value.trim();
     if (!p) { $("projPath").focus(); return; }
     $("btnPcb").disabled = true;
-    $("pcbOut").innerHTML = '<div class="pcb-line">已提交：同步原理图 → 自动布局 → 定板框 → 布线 → DRC → Gerber（约 35 秒）…</div>';
+    const autoFp = $("autoFp") ? $("autoFp").checked : true;
+    $("pcbOut").innerHTML = '<div class="pcb-line">已提交：' + (autoFp ? "自动配封装 → " : "") + '同步原理图 → 自动布局 → 定板框 → 布线 → DRC → Gerber（约 45 秒）…</div>';
     try {
       const r = await api("/api/pcb", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project: p })
+        body: JSON.stringify({ project: p, auto_footprint: autoFp })
       });
       if (r.error) {
         $("pcbOut").innerHTML = '<div class="pcb-line">错误：' + esc(r.error) + "</div>";
@@ -302,6 +303,23 @@
       const b = d.board || {};
       const lines = [];
       lines.push("工程：" + esc(d.title || d.name || ""));
+      const fp = d.footprint || {};
+      if (fp.error) {
+        lines.push("自动配封装：跳过（" + esc(fp.error) + "）");
+      } else if ((fp.assigned || []).length || (fp.unresolved || []).length || (fp.failed || []).length) {
+        const asg = (fp.assigned || []).map((x) => {
+          const t = x.target || {};
+          return esc(x.ref) + "→" + esc(t.fp || "") + " / " + esc(t.lcsc || "");
+        });
+        let t = "自动配封装：已配 " + (fp.assigned || []).length + " 个";
+        if (asg.length) t += "（" + asg.join("，") + "）";
+        t += " ｜ 已有封装 " + (fp.kept || 0) + " 个";
+        if ((fp.unresolved || []).length) t += " ｜ 未匹配 " + fp.unresolved.length + " 个：" +
+          fp.unresolved.map((x) => esc(x.ref)).join("，");
+        if ((fp.failed || []).length) t += " ｜ 失败 " + fp.failed.length + " 个：" +
+          fp.failed.map((x) => esc(x.ref)).join("，");
+        lines.push(t);
+      }
       if (d.status === "done") {
         lines.push("板框：" + Number(b.width_mm || 0).toFixed(1) + " × " + Number(b.height_mm || 0).toFixed(1) +
           " mm ｜ 器件 " + d.components + " 个 ｜ 自动布局 " + d.layout_ms + " ms ｜ 布线 " + d.route_ms + " ms");

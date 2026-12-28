@@ -48,7 +48,7 @@ export PYTHONPATH=src
 | `lceda_build` | 按 `case.json` 新建/重建 `.eprj3` 并导出网表/BOM | `case`, `rebuild` | 放置数、连线数、ERC、网表字符数、BOM 行数 |
 | `lceda_inspect` | 打开已有工程做 ERC + 导出网表 | `case` | ERC 计数、网表长度 |
 | `pcb_build` | 案例 PCB：开 PCB 页 → 板框 → 导入变更 → 按 `board.positions_mil` 布局 → 自动布线 → DRC → 导出 Gerber/BOM/坐标/板图 → 打包 zip（约 30 s，需要 lceda-pro） | `case`（目前 `c1_ne5532_amp`），`stages`（可选 `prep,place,route,export`），`step`，`force` | `passed`、`drc_passed`、`board`、`files`、`fab_zip` |
-| `pcb_project` | **任意 `.eprj3` 工程**自动出板：同步原理图 → LCEDA 自动布局 + 扩散 → 按器件包围盒自动定板框 → 自动布线 → DRC → Gerber/BOM/坐标/板图 → zip（约 35 s；会改该工程 PCB） | `project`（.eprj3 路径 / 工程目录 / 工程名），`width_mm`，`height_mm`，`spread`（默认 1.35），`step` | `passed`、`board`、`drc_passed`、`writeback`、`files`、`fab_zip`、`out_dir` |
+| `pcb_project` | **任意 `.eprj3` 工程**自动出板：自动配封装（无封装器件按立创编号/位号+值+封装匹配立创器件并替换，先备份工程）→ 同步原理图 → LCEDA 自动布局 + 扩散 → 按器件包围盒自动定板框 → 自动布线 → DRC → Gerber/BOM/坐标/板图 → zip（约 45–60 s；会改该工程原理图封装与 PCB） | `project`（.eprj3 路径 / 工程目录 / 工程名），`width_mm`，`height_mm`，`spread`（默认 1.35），`auto_footprint`（默认 true），`step` | `passed`、`board`、`drc_passed`、`writeback`、`files`、`fab_zip`、`out_dir`、`footprint`（assigned/kept/unresolved/failed，含 net_ok） |
 
 > `save` 默认 false：`sim_run / sim_optimize / sim_montecarlo` 不会覆盖 `cases/<id>/` 下已提交的基线产物（`metrics.json / opt.json / mc.json`），结果仍在 `runs/**` 和返回值里。用户明确要求“更新基线”时才传 `save=true`。
 
@@ -79,7 +79,8 @@ export PYTHONPATH=src
 | “给 C1 画 PCB 并出 Gerber” | `sim_flow_run(flow="c1_pcb_fab")`（推荐，带仿真门禁 + 回滚）或 `pcb_build(case="c1_ne5532_amp")` | 板框尺寸、器件数、布线写回（过孔/导线）、DRC 是否通过、制造包 zip 路径 |
 | “只同步 PCB 检查布局布线” | `pcb_build(case="c1_ne5532_amp", stages="prep,place,route")` | DRC 结果与违规明细 |
 | “用户只给了一句需求，要完整报告并确认后出板” | Web UI（`web\start.bat`）或 CLI `agent run "<需求>"` → 用户确认 → `agent resume <run_id>` | 报告（指标表/图表/原理图/BOM/注意事项）+ 回写复验 + PCB/制造包 |
-| “给任意一个嘉立创EDA 工程出 PCB（不用 case.json）” | `pcb_project(project="C:/path/xxx.eprj3")` 或 Web 卡片 / `pcb-project <path>` | 板框尺寸、器件数、自动布局/布线耗时、DRC、制造包路径 |
+| “给任意一个嘉立创EDA 工程出 PCB（不用 case.json）” | `pcb_project(project="C:/path/xxx.eprj3")` 或 Web 卡片 / `pcb-project <path>` | 自动配封装（位号→封装/立创编号、net_ok）、板框尺寸、器件数、自动布局/布线耗时、DRC、制造包路径 |
+| “原理图里有没有封装的器件，能自动配封装吗” | `pcb_project(project="...")`（默认自动配封装；不想改原理图传 `auto_footprint=false`） | 已配几个/保留几个/未匹配哪些（原因）、每个的封装与立创编号、替换前后网表是否一致 |
 
 ## 6. 汇报格式
 
@@ -90,7 +91,7 @@ export PYTHONPATH=src
 
 ## 7. 限制（必须如实告诉用户）
 
-- **PCB**：任意 `.eprj3` 工程可用 `pcb_project`（自动布局 + 自动板框 + 布线 + DRC + Gerber，实测 C1/C2 副本 DRC 0）；自动布局偏紧凑（`spread` 可调大）、丝印可能压焊盘、无铺铜/安装孔/机械约束、复杂板需人工复核；案例板 `pcb_build` 仅 C1 已通（C2/C3 未定义 `board`），C1 还没加连接器 J1/J2/J3。
+- **PCB**：任意 `.eprj3` 工程可用 `pcb_project`（自动配封装 + 自动布局 + 自动板框 + 布线 + DRC + Gerber，实测 C1/C2 副本与注入无封装 R99 的 C2 副本 DRC 0）；自动配封装只处理无封装器件（已有封装不动）、值/封装/焊盘数不匹配不猜（列 `unresolved`）、默认 R/C/L/LED 0603、关键词搜索多命中扩展库、改原理图前备份到 `<out_dir>/project_backup`；自动布局偏紧凑（`spread` 可调大）、丝印可能压焊盘、无铺铜/安装孔/机械约束、复杂板需人工复核；案例板 `pcb_build` 仅 C1 已通（C2/C3 未定义 `board`），C1 还没加连接器 J1/J2/J3。
 - **NE5532 是行为级模型**（GBW 10 MHz、SR 9 V/µs、Vos 0.5 mV、Rin 30 kΩ、Rout 30 Ω），不是 TI 官方 SPICE 模型。
 - **器件映射是白名单**：R/C/L、NE5532（LCSC `C7426`）、二极管、三极管；其他器件 `map` 会报 `unmapped`，需先在 `src/lceda_sim_agent/models.py` 加映射。
 - **只支持 3 个已建好的案例**；新电路需要先在嘉立创EDA 画原理图（或写 `case.json` 用 `build` 生成），再写 `spec.json` / `opt_spec.json` / `mc_spec.json`，流程 yaml 里 `case:` 是写死的，新案例要复制一份改。Web Agent 的需求解析只在这 3 个模板里选（LLM 提炼参数 + 写方案描述/注意事项，约束表达式由模板确定性渲染），不会发明新拓扑。

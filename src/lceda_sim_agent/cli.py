@@ -274,14 +274,20 @@ def cmd_pcb_project(args):
     res = pcb_from_project(args.project, out_dir=args.out, width_mm=args.width_mm, height_mm=args.height_mm,
                            layout=("none" if args.no_layout else "auto"), margin_mm=args.margin_mm,
                            step=args.step, spread=args.spread,
+                           auto_footprint=(not args.no_auto_footprint),
+                           default_package=args.default_package,
                            log=(lambda *a, **k: None) if args.json else print)
     if args.json:
-        keys = ("name", "project", "passed", "error", "seconds", "board", "drc_passed", "files", "fab_zip", "out_dir")
+        keys = ("name", "project", "passed", "error", "seconds", "board", "drc_passed", "files", "fab_zip", "out_dir", "footprint")
         print(json.dumps({k: res.get(k) for k in keys}, ensure_ascii=False, indent=2))
     else:
         b = res.get("board") or {}
         print(f"pcb-project {res['name']}: passed={res['passed']} drc={res.get('drc_passed')} "
               f"board={b.get('width_mm', 0):.1f}x{b.get('height_mm', 0):.1f} mm files={len(res.get('files') or [])}")
+        fr = res.get("footprint") or {}
+        if fr and not fr.get("error"):
+            print(f"  footprint: assigned={len(fr.get('assigned') or [])} kept={fr.get('kept')} "
+                  f"unresolved={len(fr.get('unresolved') or [])} failed={len(fr.get('failed') or [])}")
         if res.get("fab_zip"):
             print("  fab zip:", res["fab_zip"])
         if res.get("error"):
@@ -467,6 +473,8 @@ def main(argv=None):
     sp.add_argument("--no-layout", action="store_true", help="skip auto layout (keep existing component positions)")
     sp.add_argument("--spread", type=float, default=1.35, help="spread factor around centroid after auto layout (default 1.35)")
     sp.add_argument("--step", action="store_true", help="also export 3D STEP")
+    sp.add_argument("--no-auto-footprint", action="store_true", help="do not auto-assign footprints to parts that have none")
+    sp.add_argument("--default-package", default="0603", help="default SMD package for R/C/L/LED without package hint (default 0603)")
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(fn=cmd_pcb_project)
 

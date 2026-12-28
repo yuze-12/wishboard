@@ -132,5 +132,62 @@ class TestPcbGeneric(unittest.TestCase):
         self.assertTrue(res.get("fab_zip") and os.path.exists(res["fab_zip"]))
 
 
+class TestPcbAutoFootprint(unittest.TestCase):
+    def test_js_and_cli(self):
+        p = os.path.join(ROOT, "src", "lceda_sim_agent", "js", "sch_footprint.js")
+        txt = open(p, encoding="utf-8").read()
+        for needle in ("applyDevices", "lib_Device.search", "getGeometry", "keepDesignator", "parseNets"):
+            self.assertIn(needle, txt)
+        from lceda_sim_agent import cli
+        import io
+        import contextlib
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            try:
+                cli.main(["pcb-project", "--help"])
+            except SystemExit:
+                pass
+        self.assertIn("--no-auto-footprint", buf.getvalue())
+
+    def test_live_auto_footprint(self):
+        """Symbol-only resistor (no footprint) -> auto-assigned library device -> on PCB."""
+        from lceda_sim_agent.lceda import Lceda
+        from lceda_sim_agent.pcb import pcb_from_project, resolve_project
+        src = os.path.join(os.path.expanduser("~"), "Documents", "LCEDA-Pro", "projects", "C2 二阶带通 20k")
+        if not os.path.isdir(src):
+            self.skipTest("C2 LCEDA project not present on this machine")
+        import shutil
+        import time as _t
+        ts = _t.strftime("%Y%m%d_%H%M%S")
+        probe = os.path.join(ROOT, "runs", "pcb", f"_test_fp_src_{ts}")
+        out = os.path.join(ROOT, "runs", "pcb", f"_test_fp_out_{ts}")
+        shutil.copytree(src, probe)
+        lc = Lceda()
+        sid = lc.open(resolve_project(probe), headless=True)
+        try:
+            inj = lc.invoke_file(sid, os.path.join(ROOT, "tests", "fixtures", "inject_no_fp.js"),
+                                 {"ref": "R99", "value": "10k"}, timeout_ms=240000)
+            self.assertEqual(inj.get("ref"), "R99")
+        finally:
+            lc.close(sid, destroy=True)
+        res = pcb_from_project(probe, out_dir=out, log=lambda *a, **k: None)
+        self.assertIsNone(res.get("error"))
+        self.assertTrue(res["passed"], res.get("error"))
+        fp = res.get("footprint") or {}
+        assigned = fp.get("assigned") or []
+        self.assertEqual(len(assigned), 1, fp)
+        a = assigned[0]
+        self.assertEqual(a["ref"], "R99")
+        self.assertTrue(a["target"]["fp"].startswith("R0603"), a)
+        self.assertTrue(a["target"]["lcsc"].startswith("C"), a)
+        self.assertTrue(a["net_ok"])
+        self.assertEqual(fp.get("kept"), 8)
+        self.assertEqual(res["stages"]["auto"]["count"], 9)
+        self.assertTrue(os.path.isdir(res.get("project_backup") or ""))
+        refs = [c["ref"] for c in res["stages"]["auto"]["components"]]
+        self.assertIn("R99", refs)
+        self.assertTrue(res.get("fab_zip") and os.path.exists(res["fab_zip"]))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

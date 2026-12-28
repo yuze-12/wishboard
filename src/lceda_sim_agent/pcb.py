@@ -67,12 +67,16 @@ def resolve_project(project: str) -> str:
 def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Optional[float] = None,
                      height_mm: Optional[float] = None, layout: str = "auto", margin_mm: float = 1.5,
                      min_w_mm: float = 20.0, min_h_mm: float = 15.0, replace_outline: bool = True,
-                     timeout_s: int = 180, step: bool = False, spread: float = 1.35, log=print) -> Dict[str, Any]:
+                     timeout_s: int = 180, step: bool = False, spread: float = 1.35,
+                     auto_footprint: bool = True, default_package: str = "0603", log=print) -> Dict[str, Any]:
     """Generic PCB pipeline for ANY JLCEDA Pro project (no case.json / board layout needed).
 
-    sync schematic -> auto layout (LCEDA engine) -> board outline from component bbox (+margin)
-    -> autoroute -> DRC -> Gerber/BOM/Pick&Place/png -> zip.  Outputs go to runs/pcb/<name>_<ts>/
-    (or out_dir) and are NOT written back into the repo cases.
+    auto footprint -> sync schematic -> auto layout (LCEDA engine) -> board outline from component
+    bbox (+margin) -> autoroute -> DRC -> Gerber/BOM/Pick&Place/png -> zip.  Outputs go to
+    runs/pcb/<name>_<ts>/ (or out_dir) and are NOT written back into the repo cases.
+    auto_footprint replaces schematic parts that have no footprint with a matching library device
+    (by LCSC id, else by ref prefix + value + package + pin-count); the project is backed up into
+    <out_dir>/project_backup first because the replacement is written to the schematic.
     """
     eprj = resolve_project(project)
     raw_name = os.path.splitext(os.path.basename(eprj))[0]
@@ -82,14 +86,43 @@ def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Opti
     os.makedirs(os.path.join(out_dir, "gerber"), exist_ok=True)
     res: Dict[str, Any] = {
         "name": name, "title": raw_name, "project": eprj, "ts": ts, "out_dir": out_dir,
-        "stages": {"auto": None, "route": None, "export": None}, "board": None, "files": [],
-        "fab_zip": None, "drc_passed": None, "passed": False, "error": None, "seconds": 0.0,
+        "stages": {"footprint": None, "auto": None, "route": None, "export": None}, "board": None,
+        "files": [], "fab_zip": None, "drc_passed": None, "passed": False, "error": None, "seconds": 0.0,
+        "footprint": None, "project_backup": None,
     }
     t0 = time.time()
+    if auto_footprint:
+        try:
+            backup = os.path.join(out_dir, "project_backup")
+            shutil.copytree(os.path.dirname(eprj), backup, dirs_exist_ok=True)
+            res["project_backup"] = backup
+        except Exception as e:  # noqa: BLE001
+            log(f"[footprint] backup skipped: {e}")
     lc = Lceda()
     sid = None
     try:
         sid = lc.open(eprj, headless=True)
+        if auto_footprint:
+            log("[footprint] check schematic parts for missing footprints ...")
+            try:
+                fr = lc.invoke_file(sid, "sch_footprint.js",
+                                    {"dry_run": False, "default_package": default_package},
+                                    timeout_ms=300000)
+                res["footprint"] = fr
+                res["stages"]["footprint"] = fr
+                assigned = fr.get("assigned") or []
+                log(f"[footprint] parts={fr.get('total_parts')} kept={fr.get('kept')} assigned={len(assigned)} "
+                    f"unresolved={len(fr.get('unresolved') or [])} failed={len(fr.get('failed') or [])}")
+                for it in assigned:
+                    t = it.get("target") or {}
+                    log(f"[footprint]   {it.get('ref')}: {t.get('name')} [{t.get('fp')}] "
+                        f"({t.get('lcsc')}) net_ok={it.get('net_ok')}")
+                for it in (fr.get("unresolved") or []):
+                    log(f"[footprint]   unresolved {it.get('ref')}: value={it.get('value')!r} "
+                        f"pkg={it.get('package')!r}")
+            except Exception as e:  # noqa: BLE001
+                res["footprint"] = {"error": f"{type(e).__name__}: {e}"}
+                log("[footprint] skipped: " + res["footprint"]["error"])
         log("[auto] sync schematic -> auto layout -> board outline ...")
         args = {"margin_mil": round(float(margin_mm) * 1000.0 / 25.4, 1),
                 "min_w_mil": round(float(min_w_mm) * 1000.0 / 25.4, 1),

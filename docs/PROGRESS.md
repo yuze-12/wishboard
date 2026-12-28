@@ -422,3 +422,41 @@ ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通
 - 自动布局质量：可加“大器件优先/连接度聚类”的后处理，或允许用户传 `--spread` / 板框；
 - 三案例统一：C1/C2/C3 都可用 `pcb-project` 出板（`pcb_build` 固定布局保留给 C1）；
 - 录屏演示（Web Agent + 任意工程出板）、`docs/SUBMIT.md`、GitHub 推送、报名。
+
+---
+
+## 自动配封装：无封装器件自动匹配立创器件（2026-12-28）
+
+### 做了什么
+
+- `js/sch_footprint.js`：自动配封装阶段 —— 打开原理图 → 收集所有 `part` 的位号/名称/值/器件/封装/立创编号/引脚号/属性（按位号分组，多单元合并）→ 已有封装的计入 `kept` 不动；没有封装的进入匹配：
+  1. 器件带立创编号（或 `explicit` 指定）→ `lib_Device.getByLcscIds` 取器件及其封装；
+  2. 否则按位号前缀推断类别（R/C/L/LED/D/Q/U/J/SW/Y/F）+ 值（`Value`/`Comment`）+ 封装线索（`Supplier Footprint`/`Footprint`/值中的封装串）→ 构造查询（如 `10k 0603`、`100nF 0603`、`NE5532 SOIC-8`、`排针 2.54 4`）→ `lib_Device.search` → 候选过滤（必须有封装、`lib_Footprint.getGeometry` 焊盘号覆盖全部符号引脚号且 2 脚器件恰好 2 焊盘、封装/类别/值匹配）→ 打分（基础库 +15、厚膜电阻/X7R +5、位号前缀一致 +5、封装名与 `Supplier Footprint` 完全一致 +10）；
+  3. `sys_DeviceStandardization.applyDevices([{primitiveIds, target:{supplierId}}], {allPages:true, keepDesignator:true})` 整组替换；替换前导出 Protel2 网表，替换后重读封装并对比每个受影响引脚的网名（`net_ok`）；
+- `pcb.py`：`pcb_from_project(..., auto_footprint=True, default_package="0603")` 在 sync 之前调用配封装阶段；开启时先把整个工程目录备份到 `<out_dir>/project_backup`；结果写入 `pcb.json` 的 `footprint` 字段（`assigned/kept/unresolved/failed/warnings/netlist_checked`）；
+- CLI `pcb-project` 加 `--no-auto-footprint`、`--default-package`；MCP `pcb_project` 加 `auto_footprint`（默认 true）；Web 卡片加「自动配封装」勾选框并在结果里列出「位号→封装/立创编号」；版本 0.6.0，插件 1.3.0。
+
+### 验证结果（真实运行）
+
+| 场景 | 结果 |
+|---|---|
+| C2 副本注入无封装符号电阻 R99（值 10k）+ 两段带网络标签的短线 | 配成 R0603 / C844727（10kΩ ±1% 厚膜，扩展库）→ `net_ok=true`（1→AAA、2→BBB 前后一致）→ 9 器件 → 板框 20×16.5 mm → 布线 5.0 s（13 过孔 + 68 导线）→ DRC 0 → Gerber/BOM/坐标/板图/zip |
+| 多类型 dry-run（C2 副本注入 R99/C99/LED99） | R99 10k→R0603 厚膜 10k；C99 100nF→C0603 X7R 100nF（C304427）；LED99 红色→LED0603-RD 红色 0603（C258848） |
+| 4 脚 RGB 符号配 1N4148（故意不匹配） | 不猜 → 列入 `unresolved`（reason: no library device matched） |
+| 替换后连线 | `applyDevices` 保留位号与引脚坐标，原短线/网络标签仍连通（网表对比一致） |
+
+### 踩过的坑与解法
+
+1. 原理图器件 `modify()` 不能直接改封装（`ISCH_PrimitiveComponentModifyOptions` 无 footprint 字段，`Footprint` 是结构保留键）→ 用官方 `sys_DeviceStandardization.applyDevices` 按供应商编号整组替换器件；
+2. `applyDevices` 用 `primitiveId + designator` 定位器件，位号为空会返回 `skipped: notFound` → 只处理有位号的器件，未标注位号（含 `?`）跳过；
+3. `lib_Symbol.search` 第 4 个参数是 `symbolType` 不是条数（传数字会报 `reading 'facets'`）→ 用 `(key, undefined, undefined, undefined, limit, page)`；
+4. `getByLcscIds` 返回的 `footprint.name` 可能为空串（uuid 有值）→ 用 `lib_Footprint.get(uuid, libUuid)` 补名字；
+5. 关键词搜索排序偏向扩展库，基础库器件不一定出现在前 12 条 → 在评分里优先基础库，但不强求；
+6. 改原理图不可撤销 → 出板前整工程备份到 `<out_dir>/project_backup`，并用替换前后网表对比兜底。
+
+### 下一步
+
+- 支持 `explicit` 覆盖（按位号指定立创编号）暴露到 CLI/Web；
+- 用户自定义默认封装/类别规则（如 R 默认 0805、IC 优先 SOP-8）；
+- 三案例统一出板（C2/C3 走 `pcb-project`）、C1 加连接器 J1/J2/J3；
+- 录屏演示、`docs/SUBMIT.md`、GitHub 推送、报名。
