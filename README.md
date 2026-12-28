@@ -7,7 +7,7 @@
 **参赛话题：`#嘉立创EDA AI生态热身赛`** ｜ 赛道：**AI Agent 赛道** ｜ 周期：2026-12-25 ~ 2027-02-12
 
 > 当前状态：**W6 完成（2026-12-25）+ Agent 封装（2026-12-26）+ PCB 出板（2026-12-28）+ Web Agent（2026-12-28）+ 通用 PCB（2026-12-28）** —— W1 桥接/3 个 `.eprj3` 案例；W2 网表→IR→模型→ngspice；W3 仿真+指标+约束门禁；W4 优化（C2 → 75k/357/169k）+ 容差蒙特卡洛（C3）；W5 回写+复验（偏差 0）+ 门禁回滚（校验和一致）+ YAML 流程；W6 一键复现（19/19）+ 多模型矩阵（DeepSeek 2 模型 6/6）+ 架构/流程图；**Agent 层**：`AGENTS.md` + `mcp_server.py`（16 工具）+ WorkBuddy 插件；**PCB**：C1 原理图 → 30×20 mm 板 → 自动布线 → DRC 0 违规 → Gerber/BOM/坐标/板图；**Web Agent**：输入需求 → AI 提炼指标 → 仿真/优化循环 → 技术报告（图表/原理图/BOM/注意事项）→ 用户确认 → 回写复验 → PCB → 制造包（深色科技风界面 `web/start.bat`）；**通用 PCB**：任意 `.eprj3` → 自动配封装（无封装器件自动匹配立创器件）→ 自动布局 → 自动板框 → 自动布线 → DRC → Gerber（`pcb-project` / `pcb_project` / Web 卡片）。**AI 自由设计（默认）**：Web Agent 已去掉模板选型，任意模拟电路需求 → LLM 自由设计（无拓扑白名单，可内联 SPICE 模型）→ 立创EDA 建图 → ngspice 仿真迭代到达标 → 技术报告 → 用户确认可用即自动存为模板缓存（`designs_cache/`）→ PCB；下次同类需求从缓存复用（~0.4 s，不调 LLM）或基于模板改写；勾选「忽略模板缓存」/`--design force` 可随时从零重新设计。
-> 进度与周报见 [`docs/PROGRESS.md`](docs/PROGRESS.md)，目标验收表见 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)，复现说明 [`docs/REPRODUCE.md`](docs/REPRODUCE.md)，多模型矩阵 [`docs/MODEL_MATRIX.md`](docs/MODEL_MATRIX.md)，架构 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，完整任务书 [`docs/TASK.md`](docs/TASK.md)，AI 使用契约 [`AGENTS.md`](AGENTS.md)。
+> 进度与周报见 [`docs/PROGRESS.md`](docs/PROGRESS.md)，可制造性提升路线图 [`docs/IMPROVEMENTS.md`](docs/IMPROVEMENTS.md)，目标验收表见 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)，复现说明 [`docs/REPRODUCE.md`](docs/REPRODUCE.md)，多模型矩阵 [`docs/MODEL_MATRIX.md`](docs/MODEL_MATRIX.md)，架构 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，完整任务书 [`docs/TASK.md`](docs/TASK.md)，AI 使用契约 [`AGENTS.md`](AGENTS.md)。
 
 ## 它解决什么问题
 
