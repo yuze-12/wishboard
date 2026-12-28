@@ -399,7 +399,7 @@ python -m lceda_sim_agent agent list
 **一句话**：给任意嘉立创EDA 工程（`.eprj3`）→ **自动配封装**（原理图里没有封装的符号器件自动匹配立创器件并替换）→ 自动同步到 PCB → **自动布局** → **自动决定板框尺寸** → 自动布线 → DRC → Gerber/BOM/坐标/板图/制造包 zip。不需要 `case.json`，不需要手写坐标，也不需要器件预先绑定封装。
 
 **入口**：
-- CLI：`python -m lceda_sim_agent pcb-project <路径/工程目录/工程名>`（`--width-mm/--height-mm` 强制板框、`--spread` 扩散系数默认 1.35、`--no-layout` 保留现有布局、`--margin-mm` 边距、`--no-auto-footprint` 关闭自动配封装、`--default-package` 无封装线索时 R/C/L/LED 的默认封装，默认 0603）
+- CLI：`python -m lceda_sim_agent pcb-project <路径/工程目录/工程名>`（`--width-mm/--height-mm` 强制板框、`--spread` 扩散系数默认 1.35、`--no-layout` 保留现有布局、`--margin-mm` 边距、`--no-auto-footprint` 关闭自动配封装、`--default-package` 无封装线索时 R/C/L/LED 的默认封装（默认 0603）、`--footprint-map R7=C25804,U9=C7426` 给配不上的位号手动指定立创编号）
 - MCP：`pcb_project(project=..., width_mm=..., height_mm=..., spread=..., auto_footprint=true)`
 - Web：左下「任意工程出 PCB」卡片（默认勾选「自动配封装」），或 `POST /api/pcb {project, auto_footprint}` → `GET /api/pcb/<job_id>`
 
@@ -419,6 +419,8 @@ python -m lceda_sim_agent agent list
 - C1 副本（9 器件）：自动布局 2.9 s → 板框 **20×20.7 mm** → 布线 3.9 s（10 过孔 + 85 导线）→ **DRC 0 违规**；
 - Web `POST /api/pcb`（C1 副本）：9 器件 → 20×20.1 mm → 8 过孔 + 82 导线 → DRC 0 → 返回 png/zip 链接；
 - 自动配封装实测（C2 副本注入无封装符号电阻 R99，值 10k）：配成 **R0603 / C844727（10kΩ ±1% 厚膜）**，`net_ok=true`（引脚 1→AAA、2→BBB 替换前后一致）→ 9 器件 → 板框 **20×16.5 mm** → 布线 5.0 s（13 过孔 + 68 导线）→ **DRC 0** → 制造包 zip；另有 100nF→C0603/100nF X7R、LED→LED0603-RD 红色 0603 的匹配验证（dry-run）。
+
+**失败即停**：只要还有配不上的器件（`unresolved` 或替换失败 `failed`），出板会在配封装阶段直接停止（`footprint_blocked=true`，**不改 PCB、不出 Gerber**），并在 `error` 和 `footprint.unresolved` 里逐个列出位号、类别、值、引脚号、原因与建议；用户补值/封装后重跑，或传 `footprint_map`（`{"R7": "C25804"}` / CLI `--footprint-map R7=C25804` / Web「手动指定料号」）指定料号即可继续。
 
 **限制**：自动配封装只处理“没有绑定封装”的器件，不替换已有封装；值/封装/焊盘数对不上时不猜（列入 `unresolved`）；默认 R/C/L/LED 用 0603，其它类别（二极管 SOD-123、三极管 SOT-23、≤8 脚 IC SOIC-8、排针 2.54）为经验默认；关键词搜索通常命中扩展库器件（基础库在结果里会优先，但不是每次都有）；多单元器件按位号整体替换；自动配封装会改原理图（先备份到 `<out_dir>/project_backup`）；自动布局偏紧凑（`spread` 调大可加间距）；丝印位号可能压焊盘；无铺铜、无安装孔、无机械/电流约束；多页原理图、电源/差分/高速等复杂板仍需人工复核；会修改该工程的 PCB（建议先复制工程或备份）。
 

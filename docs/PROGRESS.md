@@ -460,3 +460,11 @@ ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通
 - 用户自定义默认封装/类别规则（如 R 默认 0805、IC 优先 SOP-8）；
 - 三案例统一出板（C2/C3 走 `pcb-project`）、C1 加连接器 J1/J2/J3；
 - 录屏演示、`docs/SUBMIT.md`、GitHub 推送、报名。
+
+### 补充：配不上就停 + 人工指定料号（2026-12-28，v0.6.1）
+
+- **阻塞门**：`pcb_from_project` 在配封装阶段后检查 `unresolved/failed`，非空则置 `footprint_blocked=true`、写 `error`（列出位号/类别/值/脚数/失败原因）并**直接结束**（不进入 sync/layout/route/export，PCB 不动、不出 Gerber）；`_finish()` 统一落盘 `pcb.json`；
+- **未匹配信息更具体**：`unresolved` 增加 `pin_names`（如 `1:K`）、`symbol`、`value_from`、`reason`（未知类别且无值 / 无值 / 库里无匹配）、`suggest`（补值/封装或 `footprint_map` 指定料号）；
+- **人工映射**：`pcb_from_project(footprint_map={"R7":"C25804"})`；CLI `--footprint-map R7=C25804,U9=C7426`；MCP `footprint_map`；Web「手动指定料号（可选）」输入框。指定了料号但查不到/无封装 → 记 `failed`（不回落搜索）；
+- **匹配增强**：值缺省时用“像料号的符号名”（如 `LM358`、`NE5532`）兜底；查询在值匹配失败后再补一条「类别+封装」查询（R/C/L/D/Q/U 仍严格校验值，不会配错值）；`J` 类排针按脚数生成 `排针 2.54 N` / `1xN` 查询；
+- **验证**：C2 副本注入未知类别且无值的 `Z99` → `footprint_blocked=true`、`error` 含 `Z99`、`stages.auto=None`、无产物文件、`unresolved=[{ref: Z99, reason: unknown category and empty value..., suggest: ...}]`；随后 `footprint_map={"Z99":"C25804"}` 重跑 → `source=explicit`、`R0603/C25804`、9 器件出板通过（测试 67 s）；原 R99 场景回归通过。

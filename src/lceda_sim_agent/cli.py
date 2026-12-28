@@ -269,6 +269,21 @@ def cmd_agent(args):
     raise SystemExit(f"unknown agent action {act!r}")
 
 
+def _parse_fp_map(text):
+    out = {}
+    for part in (text or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "=" not in part:
+            raise RuntimeError(f"bad --footprint-map item: {part} (expected REF=Cxxxx)")
+        k, v = part.split("=", 1)
+        k, v = k.strip(), v.strip()
+        if k and v:
+            out[k] = v
+    return out
+
+
 def cmd_pcb_project(args):
     from .pcb import pcb_from_project
     res = pcb_from_project(args.project, out_dir=args.out, width_mm=args.width_mm, height_mm=args.height_mm,
@@ -276,6 +291,7 @@ def cmd_pcb_project(args):
                            step=args.step, spread=args.spread,
                            auto_footprint=(not args.no_auto_footprint),
                            default_package=args.default_package,
+                           footprint_map=(_parse_fp_map(args.footprint_map) or None),
                            log=(lambda *a, **k: None) if args.json else print)
     if args.json:
         keys = ("name", "project", "passed", "error", "seconds", "board", "drc_passed", "files", "fab_zip", "out_dir", "footprint")
@@ -475,6 +491,7 @@ def main(argv=None):
     sp.add_argument("--step", action="store_true", help="also export 3D STEP")
     sp.add_argument("--no-auto-footprint", action="store_true", help="do not auto-assign footprints to parts that have none")
     sp.add_argument("--default-package", default="0603", help="default SMD package for R/C/L/LED without package hint (default 0603)")
+    sp.add_argument("--footprint-map", default=None, help="manual mapping for parts auto-assign cannot resolve, e.g. R7=C25804,U9=C7426")
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(fn=cmd_pcb_project)
 

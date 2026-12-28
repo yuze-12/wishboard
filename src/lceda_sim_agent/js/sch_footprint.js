@@ -248,7 +248,7 @@ function buildQueries(cat, value, pkg, pins) {
     if (alt) { if (pkg) add(alt + ' ' + pkg); add(alt); }
   }
   if (!v && word) { if (pkg) add(word + ' ' + pkg); add(word); }
-  if (pkg && word && v) add(word + ' ' + pkg);
+  if (pkg && word) add(word + ' ' + pkg);
   return qs;
 }
 
@@ -304,6 +304,11 @@ for (const ref of refs) {
   const o = u0.other || {};
   const cat = categoryOf(ref);
   let value = stripVal(o.Value) || stripVal(o.Comment) || '';
+  let valueFrom = value ? 'property' : '';
+  if (!value) {
+    const sn = String(u0.symName || '').trim();
+    if (/^[A-Za-z0-9][A-Za-z0-9_.+\/-]{1,}$/.test(sn)) { value = sn; valueFrom = 'symbol'; }
+  }
   let pkgHint = String(o['Supplier Footprint'] || o.Footprint || o['封装'] || o.Package || o.package || '').trim();
   if (!pkgHint) {
     const m = (value + ' ' + u0.name).match(PKG_RE);
@@ -314,8 +319,21 @@ for (const ref of refs) {
   const lcsc = units.map(u => u.lcsc).find(x => x) || '';
   const explicit = (a.explicit || {})[ref] || '';
   out.needs += 1;
+  const pinNames = [];
+  for (const u of units) {
+    try {
+      const ps = await eda.sch_PrimitiveComponent.getAllPinsByPrimitiveId(u.id);
+      for (const pp of (ps || [])) {
+        const nn = String(pp.getState_PinNumber ? pp.getState_PinNumber() : pp.pinNumber);
+        const nm = String((pp.getState_PinName ? pp.getState_PinName() : pp.pinName) || '');
+        const lbl = nm && nm !== nn ? (nn + ':' + nm) : nn;
+        if (nn && pinNames.indexOf(lbl) < 0) pinNames.push(lbl);
+      }
+    } catch (e) {}
+  }
   const item = {
-    ref: ref, ids: units.map(u => u.id), pins: pins, category: cat, value: value, package: pkg,
+    ref: ref, ids: units.map(u => u.id), pins: pins, pin_names: pinNames, category: cat, value: value,
+    value_from: valueFrom, package: pkg, symbol: u0.symName || '',
     from: { device: u0.dev ? u0.dev.name : '', fp: '', lcsc: lcsc },
     target: null, source: '', queries: [],
   };
@@ -336,10 +354,17 @@ for (const ref of refs) {
           value: String((dev.otherProperty && dev.otherProperty.Value) || ''),
         };
         item.source = explicit ? 'explicit' : 'lcsc';
+      } else if (explicit) {
+        out.failed.push({ ref: ref, error: 'footprint_map: LCSC id ' + explicit + ' not found or has no footprint' });
+        continue;
       } else {
         out.warnings.push({ ref: ref, warning: 'LCSC id ' + wantLcsc + ' has no footprint; falling back to search' });
       }
     } catch (e) {
+      if (explicit) {
+        out.failed.push({ ref: ref, error: 'footprint_map: LCSC lookup failed for ' + explicit + ': ' + (e && e.message || e) });
+        continue;
+      }
       out.warnings.push({ ref: ref, warning: 'LCSC lookup failed for ' + wantLcsc + ': ' + (e && e.message || e) });
     }
   }
@@ -380,9 +405,14 @@ for (const ref of refs) {
   }
   if (item.target) plan.push(item);
   else {
+    const hasValue = !!normValue(cat, value);
+    const reason = !cat && !hasValue ? 'unknown category and empty value: cannot guess a device'
+      : !hasValue ? 'no value/part number: cannot pick a device with the right value'
+      : 'no library device matched (value/package/pad count)';
     out.unresolved.push({
-      ref: ref, category: cat, value: value, package: pkg, pins: pins,
-      queries: item.queries, reason: 'no library device matched (value/package/pad count)',
+      ref: ref, category: cat, value: value, value_from: valueFrom, package: pkg, pins: pins,
+      pin_names: pinNames, symbol: u0.symName || '', queries: item.queries, reason: reason,
+      suggest: 'set Value/Supplier Footprint on the part, or pass footprint_map {"' + ref + '": "<LCSC Cxxxx>"}',
     });
   }
 }
@@ -457,7 +487,7 @@ for (const p of plan) {
     }
   }
   out.assigned.push({
-    ref: p.ref, from: p.from, source: p.source, value_in: p.value, package: p.package, pins: p.pins,
+    ref: p.ref, from: p.from, source: p.source, value_in: p.value, value_from: p.value_from, package: p.package, pins: p.pins,
     target: { lcsc: lcscNow, name: p.target.name, fp: fpNames.join('+'), cls: p.target.cls, value: p.target.value },
     net_ok: netOk, net_diff: netDiff, queries: p.queries,
   });

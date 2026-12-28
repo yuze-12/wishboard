@@ -64,11 +64,52 @@ def resolve_project(project: str) -> str:
     raise RuntimeError(f"project not found: {project}")
 
 
+def _finish(res: Dict[str, Any], out_dir: str, name: str, ts: str, t0: float, log=print) -> Dict[str, Any]:
+    """Collect exported files, verdict, pcb.json (+ fab zip when there are files)."""
+    for rel in ("gerber/" + name + "-Gerber.zip", "BOM.xlsx", "positions.csv", "pcb.png", "3D.step"):
+        if os.path.isfile(os.path.join(out_dir, rel)):
+            res["files"].append(rel)
+    res["seconds"] = round(time.time() - t0, 1)
+    res["passed"] = bool(res["error"] is None and res["drc_passed"] is True and res["files"])
+    dump_json(os.path.join(out_dir, "pcb.json"), res)
+    if res["files"]:
+        res["fab_zip"] = _zip_fab(out_dir, name, res["files"] + ["pcb.json"], ts)
+        for fn in os.listdir(out_dir):
+            if fn.startswith(name + "_pcb_fab_") and fn.endswith(".zip") and fn != os.path.basename(res["fab_zip"]):
+                try:
+                    os.remove(os.path.join(out_dir, fn))
+                except OSError:
+                    pass
+        dump_json(os.path.join(out_dir, "pcb.json"), res)
+    return res
+
+
+def _footprint_block_message(fr: Dict[str, Any]) -> Optional[str]:
+    """Human-readable message when some parts still have no footprint after auto assignment."""
+    unres = fr.get("unresolved") or []
+    fails = fr.get("failed") or []
+    if not unres and not fails:
+        return None
+    parts: List[str] = []
+    for it in unres:
+        ref = it.get("ref") or "?"
+        cat = it.get("category") or "未知类别"
+        val = it.get("value") or "空"
+        pins = len(it.get("pins") or [])
+        parts.append(f"{ref}（{cat}，值={val}，{pins} 脚）")
+    for it in fails:
+        parts.append(f"{it.get('ref') or '?'}（替换失败：{it.get('error')}）")
+    return (f"auto footprint: {len(unres) + len(fails)} 个器件无法自动配封装，已停止出板（未改 PCB）："
+            + "、".join(parts)
+            + "。请给这些器件补充值/封装，或用 footprint_map 指定立创编号（如 R7=C25804）后重试。")
+
+
 def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Optional[float] = None,
                      height_mm: Optional[float] = None, layout: str = "auto", margin_mm: float = 1.5,
                      min_w_mm: float = 20.0, min_h_mm: float = 15.0, replace_outline: bool = True,
                      timeout_s: int = 180, step: bool = False, spread: float = 1.35,
-                     auto_footprint: bool = True, default_package: str = "0603", log=print) -> Dict[str, Any]:
+                     auto_footprint: bool = True, default_package: str = "0603",
+                     footprint_map: Optional[Dict[str, str]] = None, log=print) -> Dict[str, Any]:
     """Generic PCB pipeline for ANY JLCEDA Pro project (no case.json / board layout needed).
 
     auto footprint -> sync schematic -> auto layout (LCEDA engine) -> board outline from component
@@ -77,6 +118,9 @@ def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Opti
     auto_footprint replaces schematic parts that have no footprint with a matching library device
     (by LCSC id, else by ref prefix + value + package + pin-count); the project is backed up into
     <out_dir>/project_backup first because the replacement is written to the schematic.
+    footprint_map overrides the match for specific refs ({"R7": "C25804"}).  If any part still has
+    no footprint after the stage, the pipeline stops before touching the PCB (footprint_blocked)
+    and lists those refs in res["footprint"]["unresolved"] / res["error"].
     """
     eprj = resolve_project(project)
     raw_name = os.path.splitext(os.path.basename(eprj))[0]
@@ -88,7 +132,7 @@ def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Opti
         "name": name, "title": raw_name, "project": eprj, "ts": ts, "out_dir": out_dir,
         "stages": {"footprint": None, "auto": None, "route": None, "export": None}, "board": None,
         "files": [], "fab_zip": None, "drc_passed": None, "passed": False, "error": None, "seconds": 0.0,
-        "footprint": None, "project_backup": None,
+        "footprint": None, "project_backup": None, "footprint_blocked": False,
     }
     t0 = time.time()
     if auto_footprint:
@@ -105,9 +149,10 @@ def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Opti
         if auto_footprint:
             log("[footprint] check schematic parts for missing footprints ...")
             try:
-                fr = lc.invoke_file(sid, "sch_footprint.js",
-                                    {"dry_run": False, "default_package": default_package},
-                                    timeout_ms=300000)
+                fargs: Dict[str, Any] = {"dry_run": False, "default_package": default_package}
+                if footprint_map:
+                    fargs["explicit"] = {str(k): str(v) for k, v in footprint_map.items()}
+                fr = lc.invoke_file(sid, "sch_footprint.js", fargs, timeout_ms=300000)
                 res["footprint"] = fr
                 res["stages"]["footprint"] = fr
                 assigned = fr.get("assigned") or []
@@ -119,10 +164,19 @@ def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Opti
                         f"({t.get('lcsc')}) net_ok={it.get('net_ok')}")
                 for it in (fr.get("unresolved") or []):
                     log(f"[footprint]   unresolved {it.get('ref')}: value={it.get('value')!r} "
-                        f"pkg={it.get('package')!r}")
+                        f"pkg={it.get('package')!r} pins={it.get('pins')}")
+                for it in (fr.get("failed") or []):
+                    log(f"[footprint]   failed {it.get('ref')}: {it.get('error')}")
+                msg = _footprint_block_message(fr)
+                if msg:
+                    res["footprint_blocked"] = True
+                    res["error"] = msg
+                    log("[footprint] BLOCKED: " + msg)
             except Exception as e:  # noqa: BLE001
                 res["footprint"] = {"error": f"{type(e).__name__}: {e}"}
                 log("[footprint] skipped: " + res["footprint"]["error"])
+        if res.get("footprint_blocked"):
+            return _finish(res, out_dir, name, ts, t0, log)
         log("[auto] sync schematic -> auto layout -> board outline ...")
         args = {"margin_mil": round(float(margin_mm) * 1000.0 / 25.4, 1),
                 "min_w_mil": round(float(min_w_mm) * 1000.0 / 25.4, 1),
@@ -157,22 +211,7 @@ def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Opti
         if sid:
             lc.close(sid, destroy=True)
 
-    for rel in ("gerber/" + name + "-Gerber.zip", "BOM.xlsx", "positions.csv", "pcb.png", "3D.step"):
-        if os.path.isfile(os.path.join(out_dir, rel)):
-            res["files"].append(rel)
-    res["seconds"] = round(time.time() - t0, 1)
-    res["passed"] = bool(res["error"] is None and res["drc_passed"] is True and res["files"])
-    dump_json(os.path.join(out_dir, "pcb.json"), res)
-    if res["files"]:
-        res["fab_zip"] = _zip_fab(out_dir, name, res["files"] + ["pcb.json"], ts)
-        for fn in os.listdir(out_dir):
-            if fn.startswith(name + "_pcb_fab_") and fn.endswith(".zip") and fn != os.path.basename(res["fab_zip"]):
-                try:
-                    os.remove(os.path.join(out_dir, fn))
-                except OSError:
-                    pass
-        dump_json(os.path.join(out_dir, "pcb.json"), res)
-    return res
+    return _finish(res, out_dir, name, ts, t0, log)
 
 
 def pcb_build(case_id: str, cases_dir: str, runs_dir: str, stages: Optional[List[str]] = None,

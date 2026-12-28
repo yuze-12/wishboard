@@ -48,7 +48,7 @@ export PYTHONPATH=src
 | `lceda_build` | 按 `case.json` 新建/重建 `.eprj3` 并导出网表/BOM | `case`, `rebuild` | 放置数、连线数、ERC、网表字符数、BOM 行数 |
 | `lceda_inspect` | 打开已有工程做 ERC + 导出网表 | `case` | ERC 计数、网表长度 |
 | `pcb_build` | 案例 PCB：开 PCB 页 → 板框 → 导入变更 → 按 `board.positions_mil` 布局 → 自动布线 → DRC → 导出 Gerber/BOM/坐标/板图 → 打包 zip（约 30 s，需要 lceda-pro） | `case`（目前 `c1_ne5532_amp`），`stages`（可选 `prep,place,route,export`），`step`，`force` | `passed`、`drc_passed`、`board`、`files`、`fab_zip` |
-| `pcb_project` | **任意 `.eprj3` 工程**自动出板：自动配封装（无封装器件按立创编号/位号+值+封装匹配立创器件并替换，先备份工程）→ 同步原理图 → LCEDA 自动布局 + 扩散 → 按器件包围盒自动定板框 → 自动布线 → DRC → Gerber/BOM/坐标/板图 → zip（约 45–60 s；会改该工程原理图封装与 PCB） | `project`（.eprj3 路径 / 工程目录 / 工程名），`width_mm`，`height_mm`，`spread`（默认 1.35），`auto_footprint`（默认 true），`step` | `passed`、`board`、`drc_passed`、`writeback`、`files`、`fab_zip`、`out_dir`、`footprint`（assigned/kept/unresolved/failed，含 net_ok） |
+| `pcb_project` | **任意 `.eprj3` 工程**自动出板：自动配封装（无封装器件按立创编号/位号+值+封装匹配立创器件并替换，先备份工程）→ 同步原理图 → LCEDA 自动布局 + 扩散 → 按器件包围盒自动定板框 → 自动布线 → DRC → Gerber/BOM/坐标/板图 → zip（约 45–60 s；会改该工程原理图封装与 PCB） | `project`（.eprj3 路径 / 工程目录 / 工程名），`width_mm`，`height_mm`，`spread`（默认 1.35），`auto_footprint`（默认 true），`footprint_map`（如 `{"R7": "C25804"}` 给配不上的位号指定料号），`step` | `passed`、`board`、`drc_passed`、`writeback`、`files`、`fab_zip`、`out_dir`、`footprint`（assigned/kept/unresolved/failed，含 net_ok）、`footprint_blocked`（有配不上的器件时为 true，已停止出板、未改 PCB） |
 
 > `save` 默认 false：`sim_run / sim_optimize / sim_montecarlo` 不会覆盖 `cases/<id>/` 下已提交的基线产物（`metrics.json / opt.json / mc.json`），结果仍在 `runs/**` 和返回值里。用户明确要求“更新基线”时才传 `save=true`。
 
@@ -81,6 +81,7 @@ export PYTHONPATH=src
 | “用户只给了一句需求，要完整报告并确认后出板” | Web UI（`web\start.bat`）或 CLI `agent run "<需求>"` → 用户确认 → `agent resume <run_id>` | 报告（指标表/图表/原理图/BOM/注意事项）+ 回写复验 + PCB/制造包 |
 | “给任意一个嘉立创EDA 工程出 PCB（不用 case.json）” | `pcb_project(project="C:/path/xxx.eprj3")` 或 Web 卡片 / `pcb-project <path>` | 自动配封装（位号→封装/立创编号、net_ok）、板框尺寸、器件数、自动布局/布线耗时、DRC、制造包路径 |
 | “原理图里有没有封装的器件，能自动配封装吗” | `pcb_project(project="...")`（默认自动配封装；不想改原理图传 `auto_footprint=false`） | 已配几个/保留几个/未匹配哪些（原因）、每个的封装与立创编号、替换前后网表是否一致 |
+| 自动配封装有几个配不上 / 用户给了某位号的料号 | 看 `footprint.unresolved`（ref/category/value/pins/reason/suggest）原样告诉用户；用户给料号后 `pcb_project(project="...", footprint_map={"R7": "C25804"})` 重跑 | 哪些位号没配上、为什么、需要用户补什么；指定料号后是否配上并出板 |
 
 ## 6. 汇报格式
 

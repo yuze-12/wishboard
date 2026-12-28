@@ -278,11 +278,12 @@
     if (!p) { $("projPath").focus(); return; }
     $("btnPcb").disabled = true;
     const autoFp = $("autoFp") ? $("autoFp").checked : true;
+    const fpMap = $("fpMap") ? $("fpMap").value.trim() : "";
     $("pcbOut").innerHTML = '<div class="pcb-line">已提交：' + (autoFp ? "自动配封装 → " : "") + '同步原理图 → 自动布局 → 定板框 → 布线 → DRC → Gerber（约 45 秒）…</div>';
     try {
       const r = await api("/api/pcb", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project: p, auto_footprint: autoFp })
+        body: JSON.stringify({ project: p, auto_footprint: autoFp, footprint_map: fpMap })
       });
       if (r.error) {
         $("pcbOut").innerHTML = '<div class="pcb-line">错误：' + esc(r.error) + "</div>";
@@ -319,6 +320,15 @@
         if ((fp.failed || []).length) t += " ｜ 失败 " + fp.failed.length + " 个：" +
           fp.failed.map((x) => esc(x.ref)).join("，");
         lines.push(t);
+        for (const x of (fp.unresolved || [])) {
+          const why = (x.reason || "") + (x.suggest ? "；" + x.suggest : "");
+          lines.push("　· " + esc(x.ref) + "（" + esc(x.category || "未知类别") + "，值=" + esc(x.value || "空") +
+            "，引脚=" + esc((x.pins || []).join("/") || "?") + "）：" + esc(why));
+        }
+        for (const x of (fp.failed || [])) lines.push("　· " + esc(x.ref) + "：" + esc(x.error || "失败"));
+      }
+      if (d.footprint_blocked) {
+        lines.push("已停止出板（未改动 PCB）：请补值/封装或在上方「手动指定料号」填 位号=立创编号 后重试。");
       }
       if (d.status === "done") {
         lines.push("板框：" + Number(b.width_mm || 0).toFixed(1) + " × " + Number(b.height_mm || 0).toFixed(1) +

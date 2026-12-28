@@ -128,6 +128,7 @@ def pcb_job_view(jid: str):
     fp = res.get("footprint") or {}
     out = {"job_id": jid, "status": status, "name": res.get("name"), "title": res.get("title"),
            "project": res.get("project"), "board": res.get("board"), "drc_passed": res.get("drc_passed"),
+           "footprint_blocked": bool(res.get("footprint_blocked")),
            "footprint": {"assigned": fp.get("assigned") or [], "kept": fp.get("kept"),
                          "unresolved": fp.get("unresolved") or [], "failed": fp.get("failed") or [],
                          "error": fp.get("error")},
@@ -305,6 +306,16 @@ class Handler(BaseHTTPRequestHandler):
                         jid = "pcb_" + time.strftime("%Y%m%d_%H%M%S") + f"_{n}"
                     _BUSY.add(jid)
 
+                fp_map = body.get("footprint_map") or {}
+                if isinstance(fp_map, str):
+                    parsed = {}
+                    for part in fp_map.replace("，", ",").replace("；", ",").replace(";", ",").split(","):
+                        if "=" in part:
+                            k, v = part.split("=", 1)
+                            if k.strip() and v.strip():
+                                parsed[k.strip()] = v.strip()
+                    fp_map = parsed
+
                 def worker_pcb():
                     try:
                         pcbmod.pcb_from_project(project, out_dir=os.path.join(RUNS_DIR, "pcb", jid),
@@ -312,6 +323,7 @@ class Handler(BaseHTTPRequestHandler):
                                                 height_mm=body.get("height_mm") or None,
                                                 spread=float(body.get("spread") or 1.35),
                                                 auto_footprint=bool(body.get("auto_footprint", True)),
+                                                footprint_map=(fp_map or None),
                                                 log=lambda *a, **k: None)
                     finally:
                         with _LOCK:

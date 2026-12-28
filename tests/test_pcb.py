@@ -148,6 +148,7 @@ class TestPcbAutoFootprint(unittest.TestCase):
             except SystemExit:
                 pass
         self.assertIn("--no-auto-footprint", buf.getvalue())
+        self.assertIn("--footprint-map", buf.getvalue())
 
     def test_live_auto_footprint(self):
         """Symbol-only resistor (no footprint) -> auto-assigned library device -> on PCB."""
@@ -187,6 +188,54 @@ class TestPcbAutoFootprint(unittest.TestCase):
         refs = [c["ref"] for c in res["stages"]["auto"]["components"]]
         self.assertIn("R99", refs)
         self.assertTrue(res.get("fab_zip") and os.path.exists(res["fab_zip"]))
+
+    def test_live_unresolved_blocks_then_footprint_map(self):
+        """A part that cannot be matched blocks the PCB (lists it), then footprint_map resolves it."""
+        from lceda_sim_agent.lceda import Lceda
+        from lceda_sim_agent.pcb import pcb_from_project, resolve_project
+        src = os.path.join(os.path.expanduser("~"), "Documents", "LCEDA-Pro", "projects", "C2 二阶带通 20k")
+        if not os.path.isdir(src):
+            self.skipTest("C2 LCEDA project not present on this machine")
+        import shutil
+        import time as _t
+        ts = _t.strftime("%Y%m%d_%H%M%S")
+        probe = os.path.join(ROOT, "runs", "pcb", f"_test_fp2_src_{ts}")
+        out1 = os.path.join(ROOT, "runs", "pcb", f"_test_fp2_out1_{ts}")
+        out2 = os.path.join(ROOT, "runs", "pcb", f"_test_fp2_out2_{ts}")
+        shutil.copytree(src, probe)
+        lc = Lceda()
+        sid = lc.open(resolve_project(probe), headless=True)
+        try:
+            # unknown ref prefix + no value + no package hint -> cannot guess a device
+            inj = lc.invoke_file(sid, os.path.join(ROOT, "tests", "fixtures", "inject_no_fp.js"),
+                                 {"ref": "Z99", "value": ""}, timeout_ms=240000)
+            self.assertEqual(inj.get("ref"), "Z99")
+        finally:
+            lc.close(sid, destroy=True)
+
+        res = pcb_from_project(probe, out_dir=out1, log=lambda *a, **k: None)
+        self.assertFalse(res["passed"])
+        self.assertTrue(res.get("footprint_blocked"))
+        self.assertIn("Z99", res.get("error") or "")
+        self.assertIsNone(res["stages"]["auto"], "PCB must not be touched when a part is unresolved")
+        self.assertFalse(res.get("files"))
+        fp = res.get("footprint") or {}
+        unres = fp.get("unresolved") or []
+        self.assertEqual([u["ref"] for u in unres], ["Z99"])
+        self.assertTrue(unres[0].get("reason"))
+        self.assertTrue(unres[0].get("suggest"))
+
+        res2 = pcb_from_project(probe, out_dir=out2, footprint_map={"Z99": "C25804"}, log=lambda *a, **k: None)
+        self.assertIsNone(res2.get("error"))
+        self.assertTrue(res2["passed"], res2.get("error"))
+        fp2 = res2.get("footprint") or {}
+        assigned = fp2.get("assigned") or []
+        self.assertEqual([a["ref"] for a in assigned], ["Z99"])
+        self.assertEqual(assigned[0]["source"], "explicit")
+        self.assertTrue(assigned[0]["target"]["fp"].startswith("R0603"))
+        self.assertEqual(assigned[0]["target"]["lcsc"], "C25804")
+        self.assertEqual(res2["stages"]["auto"]["count"], 9)
+        self.assertTrue(res2.get("fab_zip") and os.path.exists(res2["fab_zip"]))
 
 
 if __name__ == "__main__":

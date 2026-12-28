@@ -3,7 +3,7 @@
 // args: { ref?: "R99", value?: "10k", x?: 1400, y?: 900, symQuery?: "电阻", symRe?: "电阻" }
 const a = __CLI__.args || {};
 const ref = a.ref || 'R99';
-const value = a.value || '10k';
+const value = a.value === undefined ? '10k' : a.value;
 const x = Number(a.x || 1400), y = Number(a.y || 900);
 let _tid = 0;
 function sleep(ms) { return new Promise(r => eda.sys_Timer.setTimeoutTimer('inj' + (_tid++), ms, r)); }
@@ -29,7 +29,7 @@ const syms = await retry(() => eda.lib_Symbol.search(symQuery, undefined, undefi
 const s = syms.find(v => symRe.test(v.name)) || syms[0];
 const comp = await eda.sch_PrimitiveComponent.create({libraryType: '2', libraryUuid: s.libraryUuid, uuid: s.uuid}, x, y, undefined, 0, false, true, true);
 const id = comp.getState_PrimitiveId();
-await eda.sch_PrimitiveComponent.modify(id, {designator: ref, otherProperty: {Value: value}});
+await eda.sch_PrimitiveComponent.modify(id, value ? {designator: ref, otherProperty: {Value: value}} : {designator: ref});
 await sleep(800);
 const pins = await eda.sch_PrimitiveComponent.getAllPinsByPrimitiveId(id);
 const pinList = [];
