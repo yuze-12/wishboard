@@ -35,5 +35,20 @@
     "offset": "|Vout_dc| <= 50 mV",
     "output_network": "R5 47R series isolation, R6 10k load"
   },
-  "notes": "NE5532DR (C7426): unit1 pins 1/2/3/8/4, unit2 pins 5/6/7. R1=R3=10k feedback, R2=R4=10k to GND."
+  "notes": "NE5532DR (C7426): unit1 pins 1/2/3/8/4, unit2 pins 5/6/7. R1=R3=10k feedback, R2=R4=10k to GND.",
+  "board": {
+    "width_mm": 30,
+    "height_mm": 20,
+    "positions_mil": {
+      "U1": [0, 0],
+      "R1": [-230, 120],
+      "R2": [-230, 20],
+      "R3": [230, 120],
+      "R4": [230, 20],
+      "R5": [400, 120],
+      "R6": [400, 20],
+      "C1": [-20, 220],
+      "C2": [-20, -220]
+    }
+  }
 }

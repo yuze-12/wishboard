@@ -206,6 +206,25 @@ def cmd_sim(args):
                      ensure_ascii=False, indent=2))
 
 
+def cmd_pcb(args):
+    from .pcb import pcb_build
+    stages = [s.strip() for s in args.stages.split(",") if s.strip()] if args.stages else None
+    res = pcb_build(args.case, CASES_DIR, RUNS_DIR, stages=stages, out_dir=args.out,
+                    timeout_s=args.timeout, step=args.step, force=args.force,
+                    mirror=not args.no_mirror,
+                    log=(lambda *a, **k: None) if args.json else print)
+    if args.json:
+        keys = ("case", "passed", "error", "seconds", "board", "drc_passed", "files", "fab_zip", "fab_dir")
+        print(json.dumps({k: res.get(k) for k in keys}, ensure_ascii=False, indent=2))
+    else:
+        print(f"pcb {res['case']}: passed={res['passed']} drc_passed={res.get('drc_passed')} "
+              f"seconds={res.get('seconds')} files={len(res.get('files') or [])}")
+        if res.get("fab_zip"):
+            print("  fab zip:", res["fab_zip"])
+        if res.get("error"):
+            print("  error:", res["error"])
+
+
 def cmd_flow(args):
     from . import flow as fl
 
@@ -346,6 +365,17 @@ def main(argv=None):
     sp.add_argument("--json", action="store_true")
     sp.add_argument("--no-save", action="store_true", help="do not overwrite cases/<id>/mc.json")
     sp.set_defaults(fn=cmd_montecarlo)
+
+    sp = sub.add_parser("pcb", help="schematic -> PCB: outline, place, autoroute, DRC, Gerber/BOM/PnP export")
+    sp.add_argument("case")
+    sp.add_argument("--stages", default=None, help="comma list: prep,place,route,export (default all)")
+    sp.add_argument("--out", default=None, help="fab output dir (default cases/<id>/fab)")
+    sp.add_argument("--timeout", type=float, default=180, help="autoroute timeout seconds")
+    sp.add_argument("--step", action="store_true", help="also export 3D STEP")
+    sp.add_argument("--force", action="store_true", help="re-create outline and re-import schematic changes")
+    sp.add_argument("--no-mirror", action="store_true", help="do not mirror LCEDA project into cases/<id>/project")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(fn=cmd_pcb)
 
     sp = sub.add_parser("flow", help="YAML flows: list / run / status / resume (flows/*.yaml)")
     sp.add_argument("action", choices=["list", "run", "status", "resume"])

@@ -1,11 +1,11 @@
 # 目标验收表（A1–A10）
 
 > 对应 `docs/TASK.md` 第 7.2 节。每完成一项，把“状态”改为“通过/未通过”，并补上证据路径。
-> 最近更新：2026-12-26（Agent 封装）
+> 最近更新：2026-12-28（PCB 出板）
 
 | 编号 | 验收项 | 目标（可核验） | 验证方式 | 状态 | 证据 |
 |---|---|---|---|---|---|
-| A1 | CLI 桥接 | 能打开/保存 `.eprj3`，导出网表与器件值，运行 ERC/DRC；3 个案例工程通过 | 运行日志 + 导出物 | **进行中**（W1：open/invoke/save/导出网表/BOM/ERC 已通；DRC 待 PCB 阶段） | `cases/*/netlist.net`、`cases/*/bom.csv`、`cases/*/build.json` |
+| A1 | CLI 桥接 | 能打开/保存 `.eprj3`，导出网表与器件值，运行 ERC/DRC；3 个案例工程通过 | 运行日志 + 导出物 | **通过**（W1：open/invoke/save/导出网表/BOM/ERC；2026-12-28：C1 PCB 同步/布局/自动布线/DRC 0 违规/Gerber 导出） | `cases/*/netlist.net`、`cases/*/bom.csv`、`cases/*/build.json`、`cases/c1_ne5532_amp/pcb.json`、`cases/c1_ne5532_amp/fab/`、`tests/test_pcb.py` |
 | A2 | 网表解析与模型映射 | 解析出器件/网络/参数；未识别器件有显式告警；3 个案例无静默跳过 | `circuit_ir.json` + 告警列表 | **通过**（W2） | `cases/*/circuit_ir.json`、`cases/*/mapping.json`、`tests/test_w2.py`（含未映射告警用例） |
 | A3 | 仿真与指标 | AC/TRAN 出指标（增益、带宽、`f0`、`Q`、失调、削顶等）；与手算/期望值偏差 ≤5% | `metrics.json` + 报告 | **通过**（W3） | `cases/*/metrics.json`、`cases/*/spec.json`、`tests/test_w3.py`；C1 增益 3.981（偏差 0.47%）、`bw3db` 2.69 MHz、`vout_pp` 7.963 V、失调 −3.49 mV、削顶 0；约束 5/5 通过 |
 | A4 | 优化 | C2 达到目标（`f0` ≤1%、`Q` ±5%、增益 ±2%）；输出 E96 值 | `opt.json` + 前后对比表 | **通过**（W4） | `cases/c2_bpf_20k/opt.json`、`opt_spec.json`、`tests/test_w4.py`；E96 值 R5=75k/R7=357/R6=169k → `f0`=20091.7 Hz（+0.46%）、`Q`=9.985（−0.15%）、`gain_20k`=0.9976（−0.24%），约束 3/3 |

@@ -48,7 +48,8 @@ def main():
         tl = rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         names = [t["name"] for t in tl["result"]["tools"]]
         print("tools:", len(names), names)
-        assert len(names) == 14
+        assert len(names) == 15
+        assert "pcb_build" in names
 
         g = call(3, "sim_guide")
         print("guide: cases", [c["case"] for c in g["cases"]], "flows",
@@ -66,6 +67,11 @@ def main():
               [f["name"] for f in ci.get("flows", [])])
         assert ci["metrics"]["passed"] is False
 
+        c1 = call(51, "case_info", {"case": "c1_ne5532_amp"})
+        print("case_info c1 pcb:", {k: c1["pcb"].get(k) for k in ("passed", "drc_passed", "components", "autoroute")},
+              "| board", c1["pcb"]["board"]["width_mm"], "x", c1["pcb"]["board"]["height_mm"], "mm")
+        assert c1["pcb"]["passed"] is True and c1["pcb"]["drc_passed"] is True
+
         sim = call(6, "sim_run", {"case": "c1_ne5532_amp"})
         print("sim_run c1: passed", sim["passed"], "gain_1k", round(sim["metrics"]["gain_1k"], 4),
               "bw3db", round(sim["metrics"]["bw3db"] / 1e6, 3), "MHz")
@@ -73,7 +79,7 @@ def main():
 
         fl = call(7, "sim_flow_list")
         print("flow_list:", [f["name"] for f in fl["flows"]])
-        assert len(fl["flows"]) == 3
+        assert len(fl["flows"]) == 4
 
         dr = call(8, "sim_flow_run", {"flow": "c2_verify_only", "dry_run": True})
         print("dry_run c2_verify_only: steps", [s["id"] for s in dr["steps"]])

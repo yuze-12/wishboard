@@ -1,16 +1,16 @@
 # AGENTS.md — lceda-sim-agent 给 AI 的使用契约
 
 > 你是被用户通过对话驱动的 AI。本文件告诉你这个仓库能做什么、怎么调、必须遵守什么。
-> 工具入口：MCP 服务 `mcp_server.py`（14 个工具，见 §3）；没有 MCP 时直接跑 §2 的命令行，输出都是 JSON。
+> 工具入口：MCP 服务 `mcp_server.py`（15 个工具，见 §3）；没有 MCP 时直接跑 §2 的命令行，输出都是 JSON。
 > 完整背景见 `README.md`、`docs/TASK.md`；验收状态见 `docs/ACCEPTANCE.md`。
 
 ## 0. 一句话
 
-给嘉立创EDA 专业版（`.eprj3`）工程做 **SPICE 仿真验证 → 约束门禁 → 参数优化（E96）→ 容差蒙特卡洛 → 回写原理图 → 重导网表复验 → 失败回滚**。
+给嘉立创EDA 专业版（`.eprj3`）工程做 **SPICE 仿真验证 → 约束门禁 → 参数优化（E96）→ 容差蒙特卡洛 → 回写原理图 → 重导网表复验 → 失败回滚**，以及 **原理图 → PCB 同步 → 布局 → 自动布线 → DRC → Gerber/BOM/坐标**（PCB 目前 C1 已通）。
 
 ## 1. 三条铁律
 
-1. **改工程前必须得到用户明确同意。** 流程里 `apply` 步骤带 `approve: true`，`sim_flow_run` 会停在 `waiting_approval`。此时先把“将回写哪些位号、从什么值改成什么值、复验判据是什么”告诉用户，用户同意后才 `sim_flow_resume(run_id)`。除非用户明确说“不用问我”。
+1. **改工程前必须得到用户明确同意。** 流程里 `apply` 步骤带 `approve: true`，`sim_flow_run` 会停在 `waiting_approval`。此时先把“将回写哪些位号、从什么值改成什么值、复验判据是什么”告诉用户，用户同意后才 `sim_flow_resume(run_id)`。除非用户明确说“不用问我”。**PCB 操作（`pcb_build` / `c1_pcb_fab`）同样会改工程**：优先走 `c1_pcb_fab` 流程（快照 + 仿真门禁 + DRC 门禁 + 失败回滚）；直接 `pcb_build` 前先告知用户。
 2. **门禁失败如实报告，不得绕过、不得把 `blocked` 说成 `ok`。** 门禁失败时说明是哪条约束、实际值 vs 目标值、是否已自动回滚（`rolled_back_to`）。
 3. **不臆造数字。** 所有指标、通过与否、文件路径都来自工具返回；工具失败就报错误原文。
 
@@ -25,7 +25,7 @@ export PYTHONPATH=src
 - Python：`E:/python/python.exe`（numpy / scipy / PyYAML 已装）。
 - ngspice：路径在 `config.local.json`（或环境变量 `NGSPICE`）。**纯仿真/优化/容差不需要 lceda-pro。**
 - 嘉立创EDA 专业版：`E:/LCEDA-Pro/lceda-pro.exe`（4.1.140），仅 `build / inspect / search / apply / verify / flow` 需要；headless 运行、不弹窗；同一时刻只开一个 session，脚本结束即关。
-- 子命令：`doctor`、`search`、`build`、`inspect`、`ir`、`map`、`spice`、`sim`、`optimize`、`montecarlo`、`flow`（`list|run|status|resume`）。
+- 子命令：`doctor`、`search`、`build`、`inspect`、`ir`、`map`、`spice`、`sim`、`optimize`、`montecarlo`、`pcb`、`flow`（`list|run|status|resume`）。
 - 永远不要直接读写 `~/Documents/LCEDA-Pro/projects/**` 或 `.eprj3` 磁盘文件；只走 `lceda-pro` API（`lceda.py` 已封装）。
 
 ## 3. MCP 工具（`mcp_server.py`，14 个）
@@ -46,6 +46,7 @@ export PYTHONPATH=src
 | `lceda_search` | 搜立创商城器件 | `queries`(列表), `limit` | 每个词的 `lcsc/name/footprint/description` |
 | `lceda_build` | 按 `case.json` 新建/重建 `.eprj3` 并导出网表/BOM | `case`, `rebuild` | 放置数、连线数、ERC、网表字符数、BOM 行数 |
 | `lceda_inspect` | 打开已有工程做 ERC + 导出网表 | `case` | ERC 计数、网表长度 |
+| `pcb_build` | 原理图 → PCB：开 PCB 页 → 板框 → 导入变更 → 布局 → 自动布线 → DRC → 导出 Gerber/BOM/坐标/板图 → 打包 zip（约 30 s，需要 lceda-pro） | `case`（目前 `c1_ne5532_amp`），`stages`（可选 `prep,place,route,export`），`step`，`force` | `passed`、`drc_passed`、`board`、`files`、`fab_zip` |
 
 > `save` 默认 false：`sim_run / sim_optimize / sim_montecarlo` 不会覆盖 `cases/<id>/` 下已提交的基线产物（`metrics.json / opt.json / mc.json`），结果仍在 `runs/**` 和返回值里。用户明确要求“更新基线”时才传 `save=true`。
 
@@ -53,7 +54,7 @@ export PYTHONPATH=src
 
 | 案例 | 内容 | 基线仿真 | 闭环结果 |
 |---|---|---|---|
-| `c1_ne5532_amp` | NE5532 两级同相 4× 放大（±12 V，47 Ω+10 kΩ 输出） | 5/5 通过：增益 3.981、带宽 2.69 MHz、Vpp 7.963 V、失调 −3.49 mV、无削顶 | — |
+| `c1_ne5532_amp` | NE5532 两级同相 4× 放大（±12 V，47 Ω+10 kΩ 输出） | 5/5 通过：增益 3.981、带宽 2.69 MHz、Vpp 7.963 V、失调 −3.49 mV、无削顶 | **PCB 已通**：30×20 mm、9 器件、自动布线 76 导线 + 8 过孔、DRC 0 违规、Gerber/BOM/坐标/板图打包 `cases/c1_ne5532_amp/fab/` |
 | `c2_bpf_20k` | NE5532 MFB 二阶带通 20 kHz | 0/3：f0 19793.2 Hz、Q 9.437、gain_20k 0.884 | 优化 R5/R7/R6 = 75k/357/169k → f0 20091.7 Hz、Q 9.985、gain_20k 0.9976；回写后复验偏差 0 |
 | `c3_sk_lpf_1k` | NE5532 Sallen-Key 低通 1 kHz | 2/2 通过（fc_3db 648.4 Hz） | 容差 MC 86.67%（52/60，最敏感 C2）；换 ±2% C0G 复验 100% |
 
@@ -73,6 +74,8 @@ export PYTHONPATH=src
 | “这个案例有哪些约束/测量项？” | `case_info(case=...)` | 约束表达式列表 + 当前值 |
 | “搜一下 NE5532DR / 0603 10k” | `lceda_search(queries=["NE5532DR"])` | 编号、名称、封装、描述 |
 | “重建 C1 工程并导出网表” | `lceda_build(case="c1_ne5532_amp", rebuild=True)` | 放置数、连线数、ERC 计数 |
+| “给 C1 画 PCB 并出 Gerber” | `sim_flow_run(flow="c1_pcb_fab")`（推荐，带仿真门禁 + 回滚）或 `pcb_build(case="c1_ne5532_amp")` | 板框尺寸、器件数、布线写回（过孔/导线）、DRC 是否通过、制造包 zip 路径 |
+| “只同步 PCB 检查布局布线” | `pcb_build(case="c1_ne5532_amp", stages="prep,place,route")` | DRC 结果与违规明细 |
 
 ## 6. 汇报格式
 
@@ -83,7 +86,7 @@ export PYTHONPATH=src
 
 ## 7. 限制（必须如实告诉用户）
 
-- **PCB / Gerber 未实现**：工程里 `pcb/PCB1.epcb2` 是空板；本仓库只做原理图 + 仿真验证闭环。要出板请用嘉立创EDA 专业版手工同步/布线，或 `multism新工作室` 的 KiCad `design_to_gerber` 流程。
+- **PCB 已支持 C1**（30×20 mm、9 器件、自动布线、DRC 0、Gerber/BOM/坐标/板图）；**C2/C3 尚未定义 `board` 布局**（`case.json` 没有 `board.positions_mil`，直接 `pcb_build` 会报错）。PCB 只做了顶层 SMD、无铺铜、无连接器（J1/J2/J3 还没加进原理图）。
 - **NE5532 是行为级模型**（GBW 10 MHz、SR 9 V/µs、Vos 0.5 mV、Rin 30 kΩ、Rout 30 Ω），不是 TI 官方 SPICE 模型。
 - **器件映射是白名单**：R/C/L、NE5532（LCSC `C7426`）、二极管、三极管；其他器件 `map` 会报 `unmapped`，需先在 `src/lceda_sim_agent/models.py` 加映射。
 - **只支持 3 个已建好的案例**；新电路需要先在嘉立创EDA 画原理图（或写 `case.json` 用 `build` 生成），再写 `spec.json` / `opt_spec.json` / `mc_spec.json`，流程 yaml 里 `case:` 是写死的，新案例要复制一份改。

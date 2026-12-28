@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # server inside the plugin folder and points LCEDA_SIM_ROOT / LCEDA_SIM_PYTHON here.
 ROOT = os.environ.get("LCEDA_SIM_ROOT") or HERE
 PY = os.environ.get("LCEDA_SIM_PYTHON") or sys.executable
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 if os.name == "nt":
     _si = subprocess.STARTUPINFO()
@@ -140,6 +140,11 @@ def list_cases():
         ver = _read_json(os.path.join(d, "verify.json"))
         if ver:
             row["verify"] = {"passed": ver.get("passed"), "max_deviation": ver.get("max_deviation")}
+        pcb = _read_json(os.path.join(d, "pcb.json"))
+        if pcb:
+            row["pcb"] = {"passed": pcb.get("passed"), "drc_passed": pcb.get("drc_passed"),
+                          "board": pcb.get("board"), "seconds": pcb.get("seconds"),
+                          "fab_zip": os.path.basename(pcb.get("fab_zip") or "") or None}
         rows.append(row)
     return rows
 
@@ -189,6 +194,25 @@ def case_info(cid):
     if ver:
         info["verify"] = {"passed": ver.get("passed"), "max_deviation": ver.get("max_deviation"),
                           "tolerance": ver.get("tolerance"), "metrics": _metrics_brief(ver.get("metrics"))}
+    pcb = _read_json(os.path.join(d, "pcb.json"))
+    pcb_files = []
+    if pcb:
+        psteps = pcb.get("steps") or {}
+        route = psteps.get("route") or {}
+        prep = psteps.get("prep") or {}
+        info["pcb"] = {
+            "passed": pcb.get("passed"), "drc_passed": pcb.get("drc_passed"),
+            "board": pcb.get("board"), "components": prep.get("count"), "refs": prep.get("refs"),
+            "autoroute": route.get("autoroute"), "route_ms": route.get("route_ms"),
+            "writeback": route.get("writeback"), "drc_total": route.get("drc_total"),
+            "drc_violations": (route.get("drc_violations") or [])[:10],
+            "files": pcb.get("files"), "fab_zip": pcb.get("fab_zip"), "seconds": pcb.get("seconds"),
+        }
+        info.setdefault("artifacts", {})["pcb.json"] = os.path.relpath(os.path.join(d, "pcb.json"), ROOT).replace("\\", "/")
+        for f in pcb.get("files") or []:
+            pcb_files.append("fab/" + f)
+        if pcb.get("fab_zip"):
+            pcb_files.append("fab/" + os.path.basename(pcb["fab_zip"]))
     files = []
     for fn in ("netlist.net", "circuit_ir.json", "mapping.json", "sim_ac.cir", "sim_tran.cir",
                "bom.csv", "build.json", "netlist_verified.net"):
@@ -197,7 +221,10 @@ def case_info(cid):
     rep = os.path.join(d, "reports")
     if os.path.isdir(rep):
         files += ["reports/" + x for x in sorted(os.listdir(rep))]
+    files += pcb_files
     info["files"] = files
+    if case.get("board"):
+        info["board"] = case.get("board")
     return info
 
 
@@ -220,6 +247,9 @@ RECIPES = [
     {"say": "搜一下 NE5532DR 或 0603 10k 的立创料号", "do": "lceda_search(queries=['NE5532DR'])（需要 lceda-pro）"},
     {"say": "重建 C1 工程并导出网表", "do": "lceda_build(case='c1_ne5532_amp', rebuild=True)（需要 lceda-pro）"},
     {"say": "有哪些案例、各自什么状态？", "do": "list_cases()"},
+    {"say": "给 C1 画 PCB 并出 Gerber（同步→布局→自动布线→DRC→导出）", "do": "pcb_build(case='c1_ne5532_amp')"},
+    {"say": "只同步 PCB 并检查布局布线（不导出）", "do": "pcb_build(case='c1_ne5532_amp', stages='prep,place,route')"},
+    {"say": "看 C1 的板子/制造包在哪", "do": "case_info(case='c1_ne5532_amp') → pcb.fab_zip / files（fab/pcb.png、Gerber、BOM、positions）"},
 ]
 
 RULES = [
@@ -228,7 +258,8 @@ RULES = [
     "不臆造数字：指标、passed、路径都来自工具返回。",
     "默认 save=false（不覆盖 cases/<id>/ 下已提交的基线产物）；用户明确要求更新基线时才 save=true。",
     "汇报格式：一句结论 + 关键数字（前→后）+ 产物路径。",
-    "PCB / Gerber 未实现；NE5532 是行为级模型不是 TI 官方模型；新器件需先在 models.py 加映射。",
+    "PCB 操作会改工程（同步/布局/布线）：优先走流程 sim_flow_run(flow='c1_pcb_fab')（带快照 + 仿真门禁 + DRC 门禁 + 失败回滚）；直接 pcb_build 前先告知用户；DRC 失败如实报告违规明细。",
+    "NE5532 是行为级模型不是 TI 官方模型；新器件需先在 models.py 加映射。",
 ]
 
 
@@ -239,19 +270,19 @@ def guide():
         "name": "lceda-sim-agent",
         "version": VERSION,
         "root": ROOT,
-        "purpose": "嘉立创EDA (.eprj3) 工程：SPICE 仿真验证 → 约束门禁 → E96 优化 → 容差蒙特卡洛 → 回写原理图 → 复验 → 失败回滚",
+        "purpose": "嘉立创EDA (.eprj3) 工程：SPICE 仿真验证 → 约束门禁 → E96 优化 → 容差蒙特卡洛 → 回写原理图 → 复验 → 失败回滚 → PCB 布局/自动布线/DRC → Gerber/BOM/坐标",
         "cases": cases,
         "flows": (flows or {}).get("flows") or [],
         "recipes": RECIPES,
         "rules": RULES,
         "limits": [
-            "PCB / Gerber 未实现（pcb/PCB1.epcb2 是空板）",
+            "PCB 已支持 C1（30×20 mm、9 器件、自动布线、DRC 0、Gerber/BOM/坐标/板图）；C2/C3 尚未定义 board 布局（case.json 里没有 board 字段）",
             "NE5532 行为级模型（GBW 10 MHz、SR 9 V/us、Vos 0.5 mV），非 TI 官方 SPICE 模型",
             "器件映射白名单：R/C/L、NE5532(C7426)、二极管、三极管；未识别会报 unmapped",
-            "只支持 3 个已建案例；新电路需先画原理图/写 case.json，再写 spec/opt_spec/mc_spec，flow 的 case 写死需复制 yaml",
-            "回写只改 Value，不改立创料号；仓库 cases/<id>/project 是基线镜像，回写后的工程在 ~/Documents/LCEDA-Pro/projects/<工程名>/",
+            "只支持 3 个已建案例；新电路需先画原理图/写 case.json（含 board.positions_mil），再写 spec/opt_spec/mc_spec；flow 的 case 写死需复制 yaml",
+            "回写只改 Value，不改立创料号；仓库 cases/<id>/project 是镜像（PCB 完成后会同步回来），回写后的工程在 ~/Documents/LCEDA-Pro/projects/<工程名>/",
             "分析仅 AC/TRAN；无 DC/噪声/温度/FFT/参数扫描网格；优化只改无源器件值",
-            "lceda_* 工具需要嘉立创EDA 专业版桌面客户端；纯仿真/优化/容差不需要",
+            "lceda_* 与 pcb_build 需要嘉立创EDA 专业版桌面客户端；纯仿真/优化/容差不需要",
         ],
     }
 
@@ -333,6 +364,15 @@ TOOLS = [
     {"name": "lceda_inspect",
      "description": "Open an existing case .eprj3 project, run ERC and export the netlist (updates cases/<id>/netlist.net). Needs the desktop client.",
      "inputSchema": {"type": "object", "properties": {"case": {"type": "string"}}, "required": ["case"]}},
+    {"name": "pcb_build",
+     "description": "Build the PCB for a case from its schematic (JLCEDA Pro): open PCB -> board outline -> import schematic changes -> place components per case.json board.positions_mil -> "
+                    "ultra-fast autoroute -> DRC -> export Gerber zip / BOM xlsx / pick&place csv / PCB png -> package zip. Returns passed, drc_passed, route writeback, files and fab_zip. ~30 s. Needs the desktop client.",
+     "inputSchema": {"type": "object", "properties": {
+         "case": {"type": "string"},
+         "stages": {"type": "string", "description": "optional comma list: prep,place,route,export (default all)"},
+         "step": {"type": "boolean", "default": False, "description": "also export 3D STEP"},
+         "force": {"type": "boolean", "default": False, "description": "re-create outline and re-import schematic changes"}},
+         "required": ["case"]}},
 ]
 
 
@@ -429,6 +469,16 @@ def call_tool(name, a):
         return _err(err) if data is None else _ok(data)
     if name == "lceda_inspect":
         data, err = run_cli(["inspect", str(a["case"])], timeout=240)
+        return _err(err) if data is None else _ok(data)
+    if name == "pcb_build":
+        argv = ["pcb", str(a["case"]), "--json"]
+        if a.get("stages"):
+            argv += ["--stages", str(a["stages"])]
+        if a.get("step"):
+            argv.append("--step")
+        if a.get("force"):
+            argv.append("--force")
+        data, err = run_cli(argv, timeout=600)
         return _err(err) if data is None else _ok(data)
     return _err(f"unknown tool {name}")
 

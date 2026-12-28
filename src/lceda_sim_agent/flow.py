@@ -167,6 +167,16 @@ def _act_verify(case, args, ctx, run_dir, runs_dir, cases_dir, flow):
     return out
 
 
+def _act_pcb(case, args, ctx, run_dir, runs_dir, cases_dir, flow):
+    from .pcb import pcb_build
+    stages = args.get("stages")
+    if isinstance(stages, str):
+        stages = [s.strip() for s in stages.split(",") if s.strip()]
+    return pcb_build(case["id"], cases_dir, runs_dir, stages=stages, step=bool(args.get("step")),
+                     timeout_s=int(args.get("timeout_s", 180)), force=bool(args.get("force")),
+                     log=lambda *a, **k: None)
+
+
 def _act_report(case, args, ctx, run_dir, runs_dir, cases_dir, flow):
     steps = ctx.get("steps", {})
     base = steps.get("base") or {}
@@ -186,15 +196,16 @@ def _act_report(case, args, ctx, run_dir, runs_dir, cases_dir, flow):
     rows = [("f0", "Hz"), ("q", ""), ("gain_20k", "V/V"), ("peak_gain", "V/V"), ("bw3db", "Hz"),
             ("fc_3db", "Hz"), ("gain_100", "V/V"), ("gain_1k", "V/V"), ("vout_pp", "V")]
     bm, om, vm = base.get("metrics") or {}, opt.get("best_metrics") or {}, ver.get("metrics") or {}
-    lines += ["## 指标对比（基线 → 优化预测 → 回写后复验）", "", "| 指标 | 基线 | 优化预测 | 复验（工程实际） | 复验偏差 |", "|---|---|---|---|---|"]
-    for k, unit in rows:
-        if k not in bm and k not in vm:
-            continue
-        def fmt(x):
-            return "" if x is None else (f"{x:.6g} {unit}".strip() if unit else f"{x:.6g}")
-        dev = (ver.get("deviations") or {}).get(k)
-        lines.append(f"| {k} | {fmt(bm.get(k))} | {fmt(om.get(k))} | {fmt(vm.get(k))} | "
-                     f"{('%.2e' % dev) if dev is not None else ''} |")
+    if bm or om or vm:
+        lines += ["## 指标对比（基线 → 优化预测 → 回写后复验）", "", "| 指标 | 基线 | 优化预测 | 复验（工程实际） | 复验偏差 |", "|---|---|---|---|---|"]
+        for k, unit in rows:
+            if k not in bm and k not in vm:
+                continue
+            def fmt(x):
+                return "" if x is None else (f"{x:.6g} {unit}".strip() if unit else f"{x:.6g}")
+            dev = (ver.get("deviations") or {}).get(k)
+            lines.append(f"| {k} | {fmt(bm.get(k))} | {fmt(om.get(k))} | {fmt(vm.get(k))} | "
+                         f"{('%.2e' % dev) if dev is not None else ''} |")
     if ver:
         lines += ["", "## 复验结论", "",
                   f"- 复验约束：{'全部通过' if ver.get('passed') else '未全部通过'}（{sum(1 for c in ver.get('constraints', []) if c.get('passed'))}/{len(ver.get('constraints', []))}）",
@@ -202,6 +213,22 @@ def _act_report(case, args, ctx, run_dir, runs_dir, cases_dir, flow):
         for c in ver.get("constraints", []):
             lines.append(f"  - {'通过' if c['passed'] else '未过'}：`{c['expr']}`")
         lines.append(f"- 回写后网表：`cases/{case['id']}/netlist_verified.net`；复验结果：`cases/{case['id']}/verify.json`")
+    pcb = steps.get("pcb") or {}
+    if pcb:
+        psteps = pcb.get("steps") or {}
+        route = psteps.get("route") or {}
+        prep = psteps.get("prep") or {}
+        board = pcb.get("board") or {}
+        lines += ["", "## PCB 结果", "",
+                  f"- 板框：{board.get('width_mm')} × {board.get('height_mm')} mm（{board.get('width_mil')} × {board.get('height_mil')} mil）",
+                  f"- 器件：{prep.get('count')} 个（{', '.join(prep.get('refs') or [])}）",
+                  f"- 自动布线：{route.get('autoroute')}，{route.get('route_ms')} ms，{route.get('writeback')}",
+                  f"- DRC：{'通过' if route.get('drc_passed') else '未通过'}（违规 {route.get('drc_total')}）",
+                  f"- 制造包：`{pcb.get('fab_zip') or ''}`"]
+        for f in pcb.get("files") or []:
+            lines.append(f"  - `{f}`")
+        for v in (route.get("drc_violations") or [])[:10]:
+            lines.append(f"  - 违规：{v.get('rule')} {v.get('type')} {v.get('desc')}")
     text = "\n".join(lines) + "\n"
     rep_dir = os.path.join(cases_dir, case["id"], "reports")
     os.makedirs(rep_dir, exist_ok=True)
@@ -219,6 +246,7 @@ ACTIONS = {
     "optimize": _act_optimize,
     "apply": _act_apply,
     "verify": _act_verify,
+    "pcb": _act_pcb,
     "report": _act_report,
 }
 

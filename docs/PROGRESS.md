@@ -317,3 +317,39 @@ ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通
 ### 下一步
 
 - W7：演示视频分镜与录制、README 定稿、`docs/SUBMIT.md`、最终全量回归；GitHub 公开仓库与报名（需用户操作）。
+
+---
+
+## PCB 出板（2026-12-28）
+
+### 做了什么
+
+- `src/lceda_sim_agent/pcb.py` + 4 个 JS 片段：`pcb_prep.js`（打开 PCB 页、画板框、`importChanges` 同步原理图）、`pcb_place.js`（按 `board.positions_mil` 摆放）、`pcb_route.js`（`clearRouting` → 极速自动布线 → `pcb_Drc.check` + `checkDetailed`）、`pcb_export.js`（Gerber zip / BOM xlsx / 贴片坐标 csv / 3D STEP（可选）/ 板图 png）；
+- CLI `pcb <case> [--stages prep,place,route,export] [--out] [--timeout] [--step] [--force]`；
+- 流程 `flows/c1_pcb_fab.yaml`：快照 → 仿真门禁（`gate: passed`）→ PCB（`gate: passed`）→ 报告；失败自动回滚；`_act_report` 增加“PCB 结果”章节；
+- MCP 新增工具 `pcb_build`（共 15 个），`sim_guide` / `case_info` / `list_cases` 增加 PCB 摘要与配方；插件 `lceda-sim-agent` 升 1.1.0 并重新注册；
+- `cases/c1_ne5532_amp/case.json` 增加 `board`（30×20 mm，9 个器件坐标，单位 mil，板中心为原点）；
+- `tests/test_pcb.py`（5 项静态 + 1 项实时出板）；`scripts/smoke_mcp.py`、`tests/test_agent.py` 更新为 15 工具。
+
+### 验证结果（真实运行）
+
+| 项 | 结果 |
+|---|---|
+| `python -m lceda_sim_agent pcb c1_ne5532_amp` | 31.2 s；prep 9 器件（U1、R1–R6、C1、C2）→ place 9/9 → 自动布线 **completed 4.9 s，76 导线 + 8 过孔** → **DRC 通过（0 违规）** → 导出 Gerber 20.6 KB / BOM.xlsx / positions.csv / pcb.png → 制造包 zip |
+| `flow run c1_pcb_fab` | 4 步全 ok（snap 0.04 s → sim 0.57 s → pcb 28.8 s → report 0.01 s），报告 `cases/c1_ne5532_amp/reports/c1_pcb_fab_*.md` |
+| Gerber 内容 | GTL/GBL/GTO/GBO/GTS/GBS/GTP/GKO + Drill_PTH_Through.DRL + Drill_PTH_Through_Via.DRL + FlyingProbeTesting.json |
+| BOM | 4 行：C1,C2 100nF；R1–R4,R6 10kΩ；R5 47Ω；U1 NE5532DR（SOIC-8） |
+| 工程镜像 | `cases/c1_ne5532_amp/project/pcb/PCB1.epcb2` 已含完成后的板子 |
+
+### 踩过的坑与解法
+
+1. **`getCurrentProjectInfo()` 返回 undefined**：`pcb_prep.js` 开头必须 `await eda.dmt_Project.waitForReady()` 并轮询 `getCurrentProjectInfo()` 直到出现带 `schematic` 与 `pcb` 的 board（与 `create_project.js` 一致）。
+2. `pcb.json` 的 `fab_zip` 为空：先写 zip 再落盘（zip 里含 `pcb.json`），并只保留最新一个制造包。
+3. 报告在无优化/复验步骤时出现空“指标对比”表：`_act_report` 仅在存在指标时输出该表。
+
+### 下一步
+
+- C1 加连接器 J1/J2/J3（输入/输出/电源）→ 重新建工程、仿真、出板；
+- C2/C3 定义 `board` 布局并出板（三案例全部「仿真→出板」）；
+- 深色科技风 Web Agent（前端 + 本地模型调用 + 审批卡片 + 波形/板图展示）；
+- W7：视频、README 定稿、`docs/SUBMIT.md`、GitHub 推送、报名。

@@ -1,0 +1,17 @@
+name: c1_pcb_fab
+title: "C1：仿真门禁 → 同步 PCB → 布局 → 自动布线 → DRC → Gerber/BOM/坐标"
+case: c1_ne5532_amp
+on_fail: rollback
+steps:
+  - id: snap
+    use: snapshot
+    args: {tag: pcb}
+  - id: sim
+    use: sim
+    gate: "passed"
+  - id: pcb
+    use: pcb
+    args: {stages: "prep,place,route,export"}
+    gate: "passed"
+  - id: report
+    use: report

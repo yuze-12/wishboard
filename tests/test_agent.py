@@ -16,7 +16,7 @@ PLUGIN = os.path.join(os.path.expanduser("~"), ".workbuddy-ai", "plugins", "mark
 EXPECTED_TOOLS = [
     "sim_guide", "list_cases", "case_info", "sim_run", "sim_optimize", "sim_montecarlo",
     "sim_flow_list", "sim_flow_run", "sim_flow_status", "sim_flow_resume",
-    "lceda_doctor", "lceda_search", "lceda_build", "lceda_inspect",
+    "lceda_doctor", "lceda_search", "lceda_build", "lceda_inspect", "pcb_build",
 ]
 
 
@@ -38,7 +38,7 @@ class TestAgentLayer(unittest.TestCase):
         self.assertTrue(os.path.exists(p))
         text = open(p, encoding="utf-8").read()
         for needle in ("三条铁律", "waiting_approval", "sim_guide", "sim_run", "sim_flow_resume",
-                       "PCB / Gerber 未实现", "行为级模型"):
+                       "pcb_build", "行为级模型"):
             self.assertIn(needle, text)
 
     def test_initialize(self):
@@ -65,7 +65,7 @@ class TestAgentLayer(unittest.TestCase):
         g = self._call("sim_guide")
         self.assertEqual([c["case"] for c in g["cases"]],
                          ["c1_ne5532_amp", "c2_bpf_20k", "c3_sk_lpf_1k"])
-        self.assertEqual(len(g["flows"]), 3)
+        self.assertEqual(len(g["flows"]), 4)
         self.assertGreaterEqual(len(g["recipes"]), 8)
         self.assertGreaterEqual(len(g["rules"]), 4)
 
@@ -78,11 +78,14 @@ class TestAgentLayer(unittest.TestCase):
         info = self._call("case_info", {"case": "c3_sk_lpf_1k"})
         self.assertEqual(info["mc"]["yield_pct"], 86.67)
         self.assertEqual(len(info["spec"]["constraints"]), 2)
+        c1 = self._call("case_info", {"case": "c1_ne5532_amp"})
+        self.assertTrue(c1["pcb"]["drc_passed"])
+        self.assertEqual(c1["pcb"]["components"], 9)
 
     def test_flow_list_tool(self):
         d = self._call("sim_flow_list")
         self.assertEqual(sorted(f["name"] for f in d["flows"]),
-                         ["c2_corrupt_rollback", "c2_optimize_apply", "c2_verify_only"])
+                         ["c1_pcb_fab", "c2_corrupt_rollback", "c2_optimize_apply", "c2_verify_only"])
 
     def test_unknown_tool_is_error(self):
         r = self.srv.handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call",

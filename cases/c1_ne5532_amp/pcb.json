@@ -1,0 +1,90 @@
+{
+  "case": "c1_ne5532_amp",
+  "ts": "20261228_145133",
+  "project": "C:\\Users\\yuze\\Documents\\LCEDA-Pro\\projects\\C1 NE5532 两级放大\\C1 NE5532 两级放大.eprj3",
+  "stages": [
+    "prep",
+    "place",
+    "route",
+    "export"
+  ],
+  "board": {
+    "width_mm": 30.0,
+    "height_mm": 20.0,
+    "width_mil": 1181,
+    "height_mil": 787
+  },
+  "steps": {
+    "prep": {
+      "pcbUuid": "8d3f32253b322b5c",
+      "tabId": "8d3f32253b322b5c@77d1b8248a0b11a043cf765172d0da0d17eaa81477dc0e3a9c1e77dd9b0729ce",
+      "outlineId": null,
+      "createdOutline": false,
+      "imported": false,
+      "count": 9,
+      "refs": [
+        "C1",
+        "C2",
+        "R1",
+        "R2",
+        "R3",
+        "R4",
+        "R5",
+        "R6",
+        "U1"
+      ]
+    },
+    "place": {
+      "placed": [
+        "U1",
+        "R1",
+        "R2",
+        "R3",
+        "R4",
+        "R5",
+        "R6",
+        "C1",
+        "C2"
+      ],
+      "missing": [],
+      "unplaced": [],
+      "count": 9
+    },
+    "route": {
+      "autoroute": "completed",
+      "route_ms": 5330,
+      "writeback": "已写回：过孔 8、导线 76、新建铺铜 0、重建铺铜 0",
+      "drc_passed": true,
+      "drc_total": 0,
+      "drc_violations": []
+    },
+    "export": {
+      "dir": "C:/Users/yuze/WorkBuddy AI/2026-12-19-22-33-02/lceda-sim-agent/cases/c1_ne5532_amp/fab",
+      "files": {
+        "gerber": "C:/Users/yuze/WorkBuddy AI/2026-12-19-22-33-02/lceda-sim-agent/cases/c1_ne5532_amp/fab/gerber/c1_ne5532_amp-Gerber.zip",
+        "bom": "C:/Users/yuze/WorkBuddy AI/2026-12-19-22-33-02/lceda-sim-agent/cases/c1_ne5532_amp/fab/BOM.xlsx",
+        "pnp": "C:/Users/yuze/WorkBuddy AI/2026-12-19-22-33-02/lceda-sim-agent/cases/c1_ne5532_amp/fab/positions.csv",
+        "png": "C:/Users/yuze/WorkBuddy AI/2026-12-19-22-33-02/lceda-sim-agent/cases/c1_ne5532_amp/fab/pcb.png"
+      },
+      "ok": {
+        "gerber": true,
+        "bom": true,
+        "pnp": true,
+        "png": true
+      },
+      "gerber_bytes": 20638
+    }
+  },
+  "fab_dir": "C:\\Users\\yuze\\WorkBuddy AI\\2026-12-19-22-33-02\\lceda-sim-agent\\cases\\c1_ne5532_amp\\fab",
+  "files": [
+    "gerber/c1_ne5532_amp-Gerber.zip",
+    "BOM.xlsx",
+    "positions.csv",
+    "pcb.png"
+  ],
+  "fab_zip": "C:\\Users\\yuze\\WorkBuddy AI\\2026-12-19-22-33-02\\lceda-sim-agent\\cases\\c1_ne5532_amp\\fab\\c1_ne5532_amp_pcb_fab_20261228_145133.zip",
+  "passed": true,
+  "error": null,
+  "drc_passed": true,
+  "seconds": 34.5
+}

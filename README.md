@@ -5,7 +5,7 @@
 
 **参赛话题：`#嘉立创EDA AI生态热身赛`** ｜ 赛道：**AI Agent 赛道** ｜ 周期：2026-12-25 ~ 2027-02-12
 
-> 当前状态：**W6 完成（2026-12-25）+ Agent 封装（2026-12-26）** —— W1 桥接/3 个 `.eprj3` 案例；W2 网表→IR→模型→ngspice；W3 仿真+指标+约束门禁；W4 优化（C2 → 75k/357/169k）+ 容差蒙特卡洛（C3）；W5 回写+复验（偏差 0）+ 门禁回滚（校验和一致）+ YAML 流程；W6 一键复现（19/19）+ 多模型矩阵（DeepSeek 2 模型 6/6）+ 架构/流程图；**Agent 层**：`AGENTS.md` + `mcp_server.py`（14 工具）+ WorkBuddy 插件「嘉立创EDA 电路仿真验证 Agent」。
+> 当前状态：**W6 完成（2026-12-25）+ Agent 封装（2026-12-26）+ PCB 出板（2026-12-28）** —— W1 桥接/3 个 `.eprj3` 案例；W2 网表→IR→模型→ngspice；W3 仿真+指标+约束门禁；W4 优化（C2 → 75k/357/169k）+ 容差蒙特卡洛（C3）；W5 回写+复验（偏差 0）+ 门禁回滚（校验和一致）+ YAML 流程；W6 一键复现（19/19）+ 多模型矩阵（DeepSeek 2 模型 6/6）+ 架构/流程图；**Agent 层**：`AGENTS.md` + `mcp_server.py`（15 工具）+ WorkBuddy 插件；**PCB**：C1 原理图 → 30×20 mm 板 → 自动布线 → DRC 0 违规 → Gerber/BOM/坐标/板图。
 > 进度与周报见 [`docs/PROGRESS.md`](docs/PROGRESS.md)，目标验收表见 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)，复现说明 [`docs/REPRODUCE.md`](docs/REPRODUCE.md)，多模型矩阵 [`docs/MODEL_MATRIX.md`](docs/MODEL_MATRIX.md)，架构 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，完整任务书 [`docs/TASK.md`](docs/TASK.md)，AI 使用契约 [`AGENTS.md`](AGENTS.md)。
 
 ## 它解决什么问题
@@ -147,7 +147,7 @@ python tests/test_w6.py
 lceda-sim-agent/
 ├── README.md                 # 本文件
 ├── AGENTS.md                 # 给 AI 的使用契约（工具、配方、铁律、限制）
-├── mcp_server.py             # MCP stdio 服务（14 个工具，包一层 CLI）
+├── mcp_server.py             # MCP stdio 服务（15 个工具，包一层 CLI）
 ├── LICENSE                   # MIT
 ├── docs/
 │   ├── TASK.md               # 参赛任务书（立项基线 v1.0）
@@ -182,10 +182,15 @@ lceda-sim-agent/
 │   ├── mc.py                 # 容差蒙特卡洛 + 单因素敏感度；mc.json / mc.md
 │   ├── simrun.py             # 跑一个案例的仿真（基线 netlist 或给定 netlist 文本）
 │   ├── apply.py              # 快照/回滚（sha256 校验）、经 API 回写器件 Value、导出网表
+│   ├── pcb.py                # 原理图→PCB：板框/同步/布局/自动布线/DRC/Gerber/BOM/坐标/板图 打包
 │   ├── flow.py               # YAML 流程引擎：模板/审批/门禁/回滚/事件日志
 │   ├── util.py               # 小工具（JSON 写出、时间戳）
-│   ├── cli.py                # 命令行：doctor/search/build/inspect/ir/map/spice/sim/optimize/montecarlo/flow
+│   ├── cli.py                # 命令行：doctor/search/build/inspect/ir/map/spice/sim/optimize/montecarlo/pcb/flow
 │   └── js/                   # 注入编辑器执行的 JS 片段
+│       ├── pcb_prep.js           # 打开 PCB 页、画板框（边框层）、导入原理图变更
+│       ├── pcb_place.js          # 按布局坐标摆放器件
+│       ├── pcb_route.js          # 极速自动布线 + DRC（check + 明细）
+│       ├── pcb_export.js         # 导出 Gerber/BOM/坐标/3D/板图截图
 │       ├── create_project.js     # 新建 .eprj3 工程并打开原理图页
 │       ├── activate_schematic.js # 打开已有工程时激活原理图页
 │       ├── place_components.js   # 按立创编号放置器件（支持多单元，如 NE5532 两个 unit）
@@ -197,7 +202,7 @@ lceda-sim-agent/
 │       ├── export_bom.js         # 导出 BOM CSV
 │       ├── probe_search.js       # 器件库搜索（含冷启动重试）
 │       └── delete_project.js     # 删除工程（备用）
-├── flows/                    # YAML 流程：c2_optimize_apply / c2_corrupt_rollback / c2_verify_only
+├── flows/                    # YAML 流程：c1_pcb_fab / c2_optimize_apply / c2_corrupt_rollback / c2_verify_only
 ├── cases/                    # 三个案例：case.json + 网表/BOM/IR/映射/SPICE + spec/metrics/opt/mc + verify/报告 + 工程镜像
 ├── tests/test_w1.py          # W1 冒烟测试（案例产物、网络引脚、ERC、单元映射、CLI）
 ├── tests/test_w2.py          # W2 测试（网表解析、模型映射、ngspice 网表生成、未映射告警）
@@ -206,6 +211,7 @@ lceda-sim-agent/
 ├── tests/test_w5.py          # W5 测试（复验产物、回写网表、报告、流程状态/回滚校验和、实时审批流程）
 ├── tests/test_w6.py          # W6 测试（复现脚本、矩阵结果、文档/图、compat 配置）
 ├── tests/test_agent.py       # Agent 层测试（AGENTS.md、MCP 协议/工具、插件包一致性）
+├── tests/test_pcb.py         # PCB 测试（板布局、pcb.json、Gerber/BOM/坐标/zip、工程镜像、实时出板）
 └── runs/                     # 运行产物（git 忽略）
 ```
 
@@ -333,13 +339,32 @@ lceda-sim-agent/
 
 **文档与图**：`docs/ARCHITECTURE.md` + `docs/architecture.png` + `docs/flow.png`（`scripts/draw_diagrams.py` 生成）；`docs/REPRODUCE.md`；`docs/MODEL_MATRIX.md`。
 
+## PCB 出板（2026-12-28）
+
+**命令**：`python -m lceda_sim_agent pcb c1_ne5532_amp`（或流程 `flow run c1_pcb_fab`：快照 → 仿真门禁 → PCB → 报告，失败自动回滚；MCP 工具 `pcb_build`）。
+
+**流程**（全部走 `lceda-pro invoke`，headless 不弹窗，约 30 秒）：
+
+| 阶段 | 做什么 | 实测（C1） |
+|---|---|---|
+| prep | 打开 PCB 页 → 画板框（边框层）→ `importChanges` 同步原理图 | 9 个器件：U1、R1–R6、C1、C2 |
+| place | 按 `case.json` 的 `board.positions_mil` 摆放（板中心为原点，单位 mil） | 9/9 摆放 |
+| route | 清空旧布线 → 极速引擎自动布线 → `pcb_Drc.check` + 明细 | **completed，4.9 s，76 根导线 + 8 个过孔，DRC 0 违规** |
+| export | Gerber zip、BOM xlsx、贴片坐标 csv、板图 png、可选 3D STEP → 打包 zip | 20.6 KB Gerber；`cases/c1_ne5532_amp/fab/` |
+
+**产物**：`cases/c1_ne5532_amp/fab/`（`gerber/c1_ne5532_amp-Gerber.zip`：GTL/GBL/GTO/GBO/GTS/GBS/GTP/GKO + 钻孔；`BOM.xlsx`；`positions.csv`；`pcb.png`；`pcb.json`；`c1_ne5532_amp_pcb_fab_*.zip` 制造包）；`cases/c1_ne5532_amp/pcb.json`；报告 `cases/c1_ne5532_amp/reports/c1_pcb_fab_*.md`；工程镜像 `cases/c1_ne5532_amp/project/` 含完成后的 `pcb/PCB1.epcb2`。
+
+**板子**：30 × 20 mm，2 层（仅顶层走线 + 底层少量跳线过孔），U1 居中，R1/R2 与 R3/R4 分列输入/输出级两侧，C1/C2 贴近 U1 的 8/4 脚去耦。
+
+**限制**：C1 尚未加输入/输出/电源连接器（J1/J2/J3 不在原理图里）；C2/C3 还没定义 `board` 布局；无铺铜、无丝印整理、仅顶层 SMD。
+
 ## Agent 封装：对话驱动（2026-12-26）
 
 **WorkBuddy 插件**（已注册到本地市场 `workbuddy-plugins-local`）：
 `C:\Users\yuze\.workbuddy-ai\plugins\marketplaces\workbuddy-plugins-local\lceda-sim-agent\`
 展示名「**嘉立创EDA 电路仿真验证 Agent**」；组成：技能 `lceda-sim`（何时用/规则/汇报格式）+ 连接器 `sim`（本地 stdio MCP，14 个工具）+ `server/mcp_server.py`（仓库 `mcp_server.py` 的副本）。
 
-**MCP 工具（14 个）**：`sim_guide`、`list_cases`、`case_info`、`sim_run`、`sim_optimize`、`sim_montecarlo`、`sim_flow_list`、`sim_flow_run`、`sim_flow_status`、`sim_flow_resume`、`lceda_doctor`、`lceda_search`、`lceda_build`、`lceda_inspect`。
+**MCP 工具（15 个）**：`sim_guide`、`list_cases`、`case_info`、`sim_run`、`sim_optimize`、`sim_montecarlo`、`sim_flow_list`、`sim_flow_run`、`sim_flow_status`、`sim_flow_resume`、`lceda_doctor`、`lceda_search`、`lceda_build`、`lceda_inspect`、`pcb_build`。
 
 **交互约定**：先 `sim_guide` 读手册 → 按需调用工具 → 遇到 `waiting_approval` 先把“将回写哪些位号、原值→新值、复验判据”告诉用户，同意后 `sim_flow_resume`；门禁失败如实报告；默认 `save=false` 不覆盖基线产物。
 
@@ -356,9 +381,9 @@ lceda-sim-agent/
 
 **顺带修复**：回滚原先用 `shutil.rmtree(工程目录)` 再拷贝，在 MCP 子进程环境下会被回收站钩子拦截导致回滚失败并留下损坏工程 → 改为**原地覆盖同步**（逐文件覆盖 + 逐文件删除多余项，不整目录删除）；`_do_rollback` 捕获异常写入 `rollback_error`，流程始终保存状态。
 
-## 已知限制（W6 + Agent 阶段）
+## 已知限制（W6 + Agent + PCB 阶段）
 
-- **PCB / Gerber 未实现**：`pcb/PCB1.epcb2` 是空板；本仓库只做原理图 + 仿真验证闭环，出板需在嘉立创EDA 专业版里手工同步/布线；
+- **PCB 仅 C1 已通**（30×20 mm、9 器件、自动布线、DRC 0、Gerber/BOM/坐标/板图）；C2/C3 尚未定义 `board` 布局；C1 还没有加输入/输出/电源连接器（J1/J2/J3），无铺铜、无丝印整理；
 - **A9 多模型兼容仅 1/3 家厂商**（DeepSeek）；需要其他厂商 API key 才能补齐矩阵；
 - **回写只改器件的 `Value` 字段**（原理图/仿真值），BOM 里的 `Supplier Part`（立创料号）仍是原器件料号；真实下单前需要把料号也换成同阻值的 E96 料号——列为后续改进；
 - 案例里的 NE5532 用行为级模型（GBW 10 MHz、SR 9 V/µs、Vos 0.5 mV、Rin 30 kΩ、Rout 30 Ω、摆幅裕量 1.5 V），不等同于厂商 SPICE 模型；
