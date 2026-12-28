@@ -5,7 +5,7 @@
 
 **参赛话题：`#嘉立创EDA AI生态热身赛`** ｜ 赛道：**AI Agent 赛道** ｜ 周期：2026-12-25 ~ 2027-02-12
 
-> 当前状态：**W6 完成（2026-12-25）+ Agent 封装（2026-12-26）+ PCB 出板（2026-12-28）+ Web Agent（2026-12-28）+ 通用 PCB（2026-12-28）** —— W1 桥接/3 个 `.eprj3` 案例；W2 网表→IR→模型→ngspice；W3 仿真+指标+约束门禁；W4 优化（C2 → 75k/357/169k）+ 容差蒙特卡洛（C3）；W5 回写+复验（偏差 0）+ 门禁回滚（校验和一致）+ YAML 流程；W6 一键复现（19/19）+ 多模型矩阵（DeepSeek 2 模型 6/6）+ 架构/流程图；**Agent 层**：`AGENTS.md` + `mcp_server.py`（16 工具）+ WorkBuddy 插件；**PCB**：C1 原理图 → 30×20 mm 板 → 自动布线 → DRC 0 违规 → Gerber/BOM/坐标/板图；**Web Agent**：输入需求 → AI 提炼指标 → 仿真/优化循环 → 技术报告（图表/原理图/BOM/注意事项）→ 用户确认 → 回写复验 → PCB → 制造包（深色科技风界面 `web/start.bat`）；**通用 PCB**：任意 `.eprj3` → 自动配封装（无封装器件自动匹配立创器件）→ 自动布局 → 自动板框 → 自动布线 → DRC → Gerber（`pcb-project` / `pcb_project` / Web 卡片）。**AI 自由设计**：模板匹配不到的任意模拟电路需求 → LLM 自由设计（无拓扑白名单，可内联 SPICE 模型）→ 立创EDA 建图 → ngspice 仿真迭代到达标 → 接既有报告/确认/PCB 链路（`agent run --design` / Web 下拉框「AI 自由设计」）。
+> 当前状态：**W6 完成（2026-12-25）+ Agent 封装（2026-12-26）+ PCB 出板（2026-12-28）+ Web Agent（2026-12-28）+ 通用 PCB（2026-12-28）** —— W1 桥接/3 个 `.eprj3` 案例；W2 网表→IR→模型→ngspice；W3 仿真+指标+约束门禁；W4 优化（C2 → 75k/357/169k）+ 容差蒙特卡洛（C3）；W5 回写+复验（偏差 0）+ 门禁回滚（校验和一致）+ YAML 流程；W6 一键复现（19/19）+ 多模型矩阵（DeepSeek 2 模型 6/6）+ 架构/流程图；**Agent 层**：`AGENTS.md` + `mcp_server.py`（16 工具）+ WorkBuddy 插件；**PCB**：C1 原理图 → 30×20 mm 板 → 自动布线 → DRC 0 违规 → Gerber/BOM/坐标/板图；**Web Agent**：输入需求 → AI 提炼指标 → 仿真/优化循环 → 技术报告（图表/原理图/BOM/注意事项）→ 用户确认 → 回写复验 → PCB → 制造包（深色科技风界面 `web/start.bat`）；**通用 PCB**：任意 `.eprj3` → 自动配封装（无封装器件自动匹配立创器件）→ 自动布局 → 自动板框 → 自动布线 → DRC → Gerber（`pcb-project` / `pcb_project` / Web 卡片）。**AI 自由设计（默认）**：Web Agent 已去掉模板选型，任意模拟电路需求 → LLM 自由设计（无拓扑白名单，可内联 SPICE 模型）→ 立创EDA 建图 → ngspice 仿真迭代到达标 → 技术报告 → 用户确认可用即自动存为模板缓存（`designs_cache/`）→ PCB；下次同类需求从缓存复用（~0.4 s，不调 LLM）或基于模板改写；勾选「忽略模板缓存」/`--design force` 可随时从零重新设计。
 > 进度与周报见 [`docs/PROGRESS.md`](docs/PROGRESS.md)，目标验收表见 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)，复现说明 [`docs/REPRODUCE.md`](docs/REPRODUCE.md)，多模型矩阵 [`docs/MODEL_MATRIX.md`](docs/MODEL_MATRIX.md)，架构 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，完整任务书 [`docs/TASK.md`](docs/TASK.md)，AI 使用契约 [`AGENTS.md`](AGENTS.md)。
 
 ## 它解决什么问题
@@ -188,6 +188,7 @@ lceda-sim-agent/
 │   ├── charts.py             # 深色图表：Bode / 瞬态 / 前后对比 / 优化轨迹
 │   ├── report.py             # 技术报告 Markdown + md_to_html
 │   ├── designflow.py         # AI 自由设计：LLM 设计 → 料号解析 → 快速仿真迭代 → LCEDA 建图 → 真实网表复验
+│   ├── template_cache.py     # 模板缓存：用户确认的设计 → 模板（需求/关键词/数字/设计 JSON）→ 相似匹配/复用/改写种子
 │   ├── flow.py               # YAML 流程引擎：模板/审批/门禁/回滚/事件日志
 │   ├── util.py               # 小工具（JSON 写出、时间戳）
 │   ├── cli.py                # 命令行：doctor/search/build/inspect/ir/map/spice/sim/optimize/montecarlo/pcb/agent/flow
@@ -366,20 +367,21 @@ web\start.bat                                  # 或: E:\python\python.exe web\s
 **命令行等价**：
 
 ```bash
-python -m lceda_sim_agent agent run "<需求>"        # 停在 waiting_approval（报告已生成）
-python -m lceda_sim_agent agent run "<需求>" --design force   # 强制 AI 自由设计（任意电路）
-python -m lceda_sim_agent agent resume <run_id>     # 确认：回写 → 复验 → PCB → 终版报告
+python -m lceda_sim_agent agent run "<需求>"        # 全自由设计 → 报告（waiting_approval）
+python -m lceda_sim_agent agent run "<需求>" --design force   # 忽略模板缓存，从零重新设计
+python -m lceda_sim_agent agent resume <run_id>     # 确认可用：存为模板 → 复验 → PCB → 终版报告
 python -m lceda_sim_agent agent status <run_id>     # 查状态 / 事件
 python -m lceda_sim_agent agent list
 ```
 
-`--design auto|force|off`（默认 `auto`：模板优先，需求不匹配任何模板时自动走 AI 自由设计；`force` 总是自由设计；`off` 关闭）；`--no-llm` 规则解析；`--case c1_ne5532_amp` 强制模板；`--auto-approve` 跳过审批；`--reject` 拒绝。Web 下拉框可选「AI 自由设计（任意电路：设计→建图→仿真迭代）」。
+`--design auto|force|off`（默认 `auto`：模板缓存优先——相同目标直接复用缓存案例、相似需求基于模板改写，否则自由设计；`force` 忽略缓存从零设计；`off` 旧的内置模板模式，仅兼容旧脚本/测试）；`--no-llm` 规则解析（仅 `off` 模式）；`--case c1_ne5532_amp` 旧模板（仅 `off` 模式）；`--auto-approve` 跳过审批（等同于用户说“可用”，会保存模板）；`--reject` 拒绝（不保存）。Web 已去掉模板下拉框，改为「忽略模板缓存，重新自由设计」勾选框。
 
 **模块**：
 
 | 模块 | 作用 |
 |---|---|
 | `reqspec.py` | 需求 → 电路模板（C1 放大 / C2 带通 / C3 低通）+ 参数；LLM 走 OpenAI 兼容接口（DeepSeek/Qwen/GLM/Kimi/OpenAI，key 从环境变量，默认 `deepseek-flash`，失败自动退回规则解析）；渲染 `spec.json` / `opt_spec.json` |
+| `template_cache.py` | **模板缓存**：`designs_cache/<tpl_id>.json` 保存用户确认过的设计（原始需求、关键词、数字目标、完整设计 JSON、spec、case）；`match()` 按 Dice 相似度（中文二元组 + 英文词 + 数字）找最相近模板；`same_targets()` 数字完全一致 → `reuse()` 直接跑缓存案例（不调 LLM、不重建）；数字不同 → `seed_design()` 交给 LLM 改写；`save_from_state()` 在用户确认时落盘（同案例 upsert 不重复） |
 | `designflow.py` | **AI 自由设计阶段**：LLM 自由设计（parts/nets/sources/measures/constraints，无拓扑白名单，自定义器件可内联 `.subckt`）→ 立创料号解析（`probe_search.js`）→ 合成网表快速 ngspice 迭代 → 通过后 `build` 真实 LCEDA 原理图 + 真实网表复验；产出普通案例目录 `cases/auto_<slug>/`（case.json/spec.json/netlist.net/bom.csv/project） |
 | `agentflow.py` | 编排：design（可选）→ spec → sim_base → optimize → sim_opt → report → [审批] → apply → verify → pcb → final_report；状态/事件在 `runs/agent/<run_id>/`；中断可从断点恢复；无 board 的案例（含自由设计案例）PCB 步骤自动改用 `pcb_from_project`（自动布局/板框/布线/DRC/Gerber） |
 | `charts.py` | 深色图表：Bode（增益+相位）、瞬态、前后对比（相对目标误差）、优化轨迹 |
@@ -418,7 +420,24 @@ python -m lceda_sim_agent agent list
   - Web `POST /api/run {case: "__design__"}`：design→report→waiting_approval→approve→verify→PCB（36.4×15.1 mm，DRC 通过）→ done，下载含报告/原理图/制造包/PCB 板图。
 - 测试：`tests/test_agent_flow.py` 新增 `TestDesignStage`（合成网表/内联 subckt 映射/Web+CLI 接线 + 实时自由设计用例）。
 
-**限制**：① 器件模型：R/C/L、NE5532/TL072/OP07 有内置模型，其它器件需 LLM 写内联 `.subckt`（行为级，可能不准，仿真报错会反馈重试）；② 约束由 LLM 生成，可能修正自己写错的约束，最终约束以报告为准需人工核对；③ 不保证 `max_iter` 内收敛（失败会如实报错并保留最后设计）；④ `auto` 模式下需求含模板关键词（放大/带通/低通/滤波等）会优先走模板，要自由设计请选下拉框「AI 自由设计」或 `--design force`；⑤ 自由设计案例首次建图需 ~40–90 s（LLM + 立创搜索 + 建图），比模板路径慢。
+**模板缓存（用户确认 → 自动提炼 → 下次快速复用）**：
+
+- 用户确认报告（Web「可用：存为模板并画 PCB」/ `agent resume` 不带 `--reject`）即视为“可用”：`template_cache.save_from_state()` 把本次设计提炼成模板存入 `designs_cache/<tpl_id>.json`（原始需求、关键词、数字目标、完整设计 JSON、spec、案例 id）；拒绝则不保存；
+- 下次输入需求：`match()` 按相似度（阈值 0.55）找缓存模板——
+  - 相似且**数字目标完全一致** → `reuse()` 直接跑缓存案例：实测 design 步 **0.25–0.4 s、不调 LLM、不重建**，之后照常 sim_base/report/审批/PCB；
+  - 相似但**数字不同**（如增益 -4 → -2）→ 把缓存设计作为 seed 交给 LLM 改写（沿用拓扑改参数），实测 1–2 轮迭代 45–65 s 完成并复验、出板，确认后存为新模板；
+  - 勾选「忽略模板缓存，重新自由设计」/ `--design force` → 跳过缓存从零设计（实测 35 s 1 轮通过）；新设计案例目录若与已有重名会自动加 `_2` 后缀，不会覆盖缓存引用的案例；
+- 缓存是加速器不是枷锁：随时可以改需求重新设计（走改写或强制新设计），也可以直接删 `designs_cache/` 重置。
+
+**实测（2026-12-28，v0.8.0）**：
+
+- 非模板电路「NE5532 单电源 5V 反相放大器，增益 -4，静态 2.5V，不削顶，带宽≥50kHz，输出均值偏差<0.15V」：自由设计 1 轮 34.5 s（9 器件、ERC 1 warning）→ sim_base 通过（gain_1k=3.999、vout_mean=2.509、clip=0）→ 报告 → 确认（自动存 `tpl_ne5532_5v_4_2_5v_5865f4`）→ 复验 → **PCB DRC 通过**（6 过孔 + 68 导线）→ zip；
+- 同一需求再次运行：命中缓存（相似度 1.0）→ **design 0.25 s 复用**，全链路 done，PCB DRC 通过；
+- 改成增益 -2：命中缓存但数字不同 → 基于模板改写 2 轮 65.4 s → sim_base 通过（gain=2）→ 确认存新模板 `tpl_ne5532_5v_2_2_5v_a95701` → PCB DRC 通过；
+- 强制 `--design force`（忽略缓存）：从零自由设计 1 轮 35.5 s 通过（7/7，8 器件）；
+- Web `/api/run`：缓存命中需求 design 0.35 s 复用 → approve → done；新需求（反相一阶低通）自由设计 35.4 s → approve → 存模板 → PCB DRC 通过。
+
+**限制**：① 器件模型：R/C/L、NE5532/TL072/OP07 有内置模型，其它器件需 LLM 写内联 `.subckt`（行为级，可能不准，仿真报错会反馈重试）；② 约束由 LLM 生成，可能修正自己写错的约束，最终约束以报告为准需人工核对；③ 不保证 `max_iter` 内收敛：自由设计偶发失败（例如单电源电路把隔直电容并联到电阻两端导致输出饱和——已加“直流工作点/饱和”排查提示，但 LLM 仍可能反复犯错，失败时如实报错并清理新建的失败案例目录）；④ 缓存相似度阈值 0.55 + 数字一致才秒级复用，表述差异很大时会走自由设计；⑤ 首次自由设计 ~35–65 s（LLM + 立创搜索 + 建图），命中缓存 ~0.3 s；⑥ 默认模型改为 `deepseek-chat`（新 key 下 `deepseek-flash` 是长推理模型，设计提示词会把 6k token 全花在 reasoning 上导致空回复）；API key 可放 `config.local.json` 的 `llm` 段（优先）或环境变量。
 
 ## 任意工程自动出板（2026-12-28）
 

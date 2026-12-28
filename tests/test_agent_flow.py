@@ -142,8 +142,11 @@ class TestWebServer(unittest.TestCase):
         code, body = self._get("/api/bootstrap")
         self.assertEqual(code, 200)
         d = json.loads(body)
-        self.assertEqual([t["case"] for t in d["templates"]], ["c1_ne5532_amp", "c2_bpf_20k", "c3_sk_lpf_1k"])
-        self.assertGreaterEqual(len(d["examples"]), 3)
+        # templates = accepted designs in the template cache (free design is the default now)
+        self.assertIsInstance(d["templates"], list)
+        for t in d["templates"]:
+            self.assertIn("id", t)
+        self.assertGreaterEqual(len(d["examples"]), 4)
         self.assertIn("llm", d)
 
     def test_index_page(self):
@@ -177,7 +180,7 @@ class TestLiveAgentRules(unittest.TestCase):
         """Rule-mode run on C3 (no optimize, no PCB): spec -> sim -> report; then reject."""
         res = af.run_agent("用 NE5532 设计一个 Sallen-Key 二阶低通滤波器，截止频率约 650Hz，通带增益 1.0",
                            os.path.join(ROOT, "cases"), os.path.join(ROOT, "runs"),
-                           use_llm=False, log=lambda *a, **k: None)
+                           use_llm=False, log=lambda *a, **k: None, design="off")
         self.assertEqual(res["status"], "waiting_approval", res.get("error"))
         self.assertEqual(res["case"], "c3_sk_lpf_1k")
         self.assertEqual(res["source"], "rules")
@@ -223,7 +226,9 @@ class TestDesignStage(unittest.TestCase):
         self.assertIn("XU9 IN OUT 0 0 0 0 0 VCC MYCHIP", deck)
         # web + cli wiring
         html = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read()
-        self.assertIn("__design__", html)
+        self.assertIn("forceDesign", html)
+        self.assertIn("模板缓存", html)
+        self.assertNotIn("caseSel", html)
         js = open(os.path.join(ROOT, "web", "app.js"), encoding="utf-8").read()
         self.assertIn('id: "design"', js)
         from lceda_sim_agent import cli
@@ -257,6 +262,72 @@ class TestDesignStage(unittest.TestCase):
         from lceda_sim_agent.simrun import run_sim_case
         res = run_sim_case(d["case"], cases, runs, spec_name=d["spec_path"], tag="test_real")
         self.assertTrue(res["passed"], res.get("constraints"))
+
+
+class TestTemplateCache(unittest.TestCase):
+    def test_tokens_and_numbers(self):
+        from lceda_sim_agent import template_cache as tc
+        t = tc._tokens("用 NE5532 设计一个反相一阶有源低通滤波器，增益 2 倍，截止频率 1kHz")
+        self.assertIn("ne5532", t)
+        self.assertIn("反相", t)
+        self.assertIn("1", t)
+        self.assertEqual(tc._numbers("增益 2 倍，12V，0.5V 峰值，50mV"), ["0.5", "12", "2", "50"])
+
+    def test_save_match_seed_and_reuse(self):
+        from lceda_sim_agent import template_cache as tc, designflow
+        from lceda_sim_agent.simrun import run_sim_case
+        import tempfile
+        old_dir = tc.CACHE_DIR
+        tmp_cache = tempfile.mkdtemp(prefix="lceda_tpl_cache_")
+        cases = tempfile.mkdtemp(prefix="lceda_tpl_cases_")
+        runs = tempfile.mkdtemp(prefix="lceda_tpl_runs_")
+        tc.CACHE_DIR = tmp_cache
+        try:
+            req = "设计一个 RC 低通，R=10k，C=15.9nF，截止约 1kHz，AC 1V"
+            case = "auto_rc_lpf"
+            os.makedirs(os.path.join(cases, case), exist_ok=True)
+            parts = [{"ref": "R1", "kind": "R", "value": "10k", "lcsc": "C1", "mpn": "10k", "footprint": "R0603"},
+                     {"ref": "C1", "kind": "C", "value": "15.9nF", "lcsc": "C2", "mpn": "15.9nF", "footprint": "C0603"}]
+            nets = {"R1": {"1": "IN", "2": "OUT"}, "C1": {"1": "OUT", "2": "GND"}}
+            with open(os.path.join(cases, case, "netlist.net"), "w", encoding="utf-8", newline="\n") as f:
+                f.write(designflow.synthetic_netlist(parts, nets))
+            spec = {"case": case, "analyses": ["ac"], "measures": {"db_1k": {"analysis": "ac", "vector": "OUT", "fn": "db_at", "freq": 1000}},
+                    "constraints": ["db_1k >= -3.3 and db_1k <= -2.8"],
+                    "sources": [{"ref": "VIN", "pos": "IN", "neg": "0", "spec": "DC 0 AC 1"}]}
+            dump = json.dumps(spec, ensure_ascii=False)
+            open(os.path.join(cases, case, "spec.json"), "w", encoding="utf-8").write(dump)
+            open(os.path.join(cases, case, "case.json"), "w", encoding="utf-8").write(json.dumps({"id": case, "parts": parts, "nets": nets}))
+            res = run_sim_case(case, cases, runs, spec_name=os.path.join(cases, case, "spec.json"), tag="t0")
+            self.assertTrue(res["passed"], res.get("constraints"))
+            state = {"case": case, "title": "RC 低通 1kHz", "requirement": req, "model": "test",
+                     "design": {"name": "rc_lpf", "title": "RC 低通 1kHz", "description": "RC 低通",
+                                "cautions": ["c1"], "requirements": {"fc": "1kHz"}, "parts": parts,
+                                "nets": nets, "sources": spec["sources"], "measures": spec["measures"],
+                                "constraints": spec["constraints"]}}
+            tpl = tc.save_from_state(state, cases)
+            self.assertTrue(tpl and tpl["id"].startswith("tpl_"))
+            self.assertEqual([x["id"] for x in tc.list_templates()], [tpl["id"]])
+            # same requirement -> high score, same targets, seed strips lcsc, reuse runs cached case
+            tpl2, sc = tc.match(req)
+            self.assertIsNotNone(tpl2)
+            self.assertGreaterEqual(sc, 0.9)
+            self.assertTrue(tc.same_targets(req, tpl2))
+            self.assertFalse(tc.same_targets("RC 低通，R=10k，C=15.9nF，截止约 2kHz", tpl2))
+            seed = tc.seed_design(tpl2)
+            self.assertTrue(all("lcsc" not in p for p in seed["parts"]))
+            self.assertIn("sources", seed)
+            d = tc.reuse(tpl2, cases, runs)
+            self.assertIsNotNone(d)
+            self.assertTrue(d["reused"])
+            self.assertEqual(d["case"], case)
+            # unrelated requirement -> no match
+            other, sc2 = tc.match("用 NE5532 设计一个单电源 5V 供电的反相放大器，增益 -4，输出偏置 2.5V")
+            self.assertIsNone(other)
+            # upsert does not duplicate
+            tc.save_from_state(state, cases)
+            self.assertEqual(len(tc.list_templates()), 1)
+        finally:
+            tc.CACHE_DIR = old_dir
 
 
 if __name__ == "__main__":

@@ -31,7 +31,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from lceda_sim_agent import __version__  # noqa: E402
-from lceda_sim_agent import agentflow as af  # noqa: E402
+from lceda_sim_agent import agentflow as af
+from lceda_sim_agent import template_cache  # noqa: E402
 from lceda_sim_agent import pcb as pcbmod  # noqa: E402
 from lceda_sim_agent import report as rpt  # noqa: E402
 from lceda_sim_agent import reqspec  # noqa: E402
@@ -47,7 +48,8 @@ EXAMPLES = [
     "用 NE5532 做一个两级同相放大电路，总增益 4 倍，±12V 供电，带宽至少 200kHz，输入 1V 峰值时输出 ±4V 峰值不失真，直流失调小于 50mV，输出接 47Ω 隔离电阻和 10kΩ 负载",
     "用 NE5532 设计一个二阶带通滤波器，中心频率 20kHz，Q=10，中心增益 1.0，±12V 供电",
     "用 NE5532 设计一个 Sallen-Key 二阶低通滤波器，−3dB 截止频率约 650Hz，通带增益 1.0，±12V 供电",
-    "用 NE5532 设计一个反相一阶有源低通滤波器：通带（100Hz）增益 2 倍，-3dB 截止频率 1kHz，±12V 供电；输入 0.5V 峰值 1kHz 正弦时输出不削顶，直流失调小于 50mV（下拉框选「AI 自由设计」）",
+    "用 NE5532 设计一个反相一阶有源低通滤波器：通带（100Hz）增益 2 倍，-3dB 截止频率 1kHz，±12V 供电；输入 0.5V 峰值 1kHz 正弦时输出不削顶，直流失调小于 50mV",
+    "用 NE5532 设计一个单电源 5V 供电的反相放大器：输入 0.2V 峰值 1kHz 正弦，输出增益 -4（幅度 4），输出静态工作点 2.5V，输出不削顶，带宽至少 50kHz，输出平均值与 2.5V 的偏差小于 0.15V",
 ]
 
 
@@ -61,22 +63,12 @@ def _read_json(path):
 
 def bootstrap():
     prov = reqspec.available_provider()
-    cases = []
-    for t in reqspec.template_list():
-        cid = t["case"]
-        met = _read_json(os.path.join(CASES_DIR, cid, "metrics.json")) or {}
-        pcb = _read_json(os.path.join(CASES_DIR, cid, "pcb.json")) or {}
-        case_json = _read_json(os.path.join(CASES_DIR, cid, "case.json")) or {}
-        cases.append({**t,
-                      "sim_passed": met.get("passed"),
-                      "has_pcb": bool(pcb.get("passed")),
-                      "drc_passed": pcb.get("drc_passed"),
-                      "board_mm": [case_json.get("board", {}).get("width_mm"), case_json.get("board", {}).get("height_mm")] if case_json.get("board") else None})
+    tpls = template_cache.list_templates()
     return {
         "version": __version__,
         "llm": {"available": bool(prov), "provider": prov["provider"] if prov else None,
                 "model": prov["model"] if prov else None},
-        "templates": cases,
+        "templates": tpls,          # accepted designs in the template cache (free design is the default)
         "examples": EXAMPLES,
         "runs": af.list_agent_runs(RUNS_DIR, 15),
     }
@@ -257,10 +249,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(400, {"error": "requirement is empty"})
                 case_hint = body.get("case") or None
                 design_mode = body.get("design") or "auto"
-                if case_hint == "__design__":
+                if body.get("force_design") or case_hint == "__design__":
                     design_mode = "force"
                     case_hint = None
-                if case_hint and case_hint not in reqspec.TEMPLATES:
+                elif case_hint and case_hint in reqspec.TEMPLATES:
+                    design_mode = "off"          # legacy API callers explicitly selecting a built-in template
+                elif case_hint and case_hint not in reqspec.TEMPLATES:
                     case_hint = None
                 with _LOCK:
                     rid = "agent_" + time.strftime("%Y%m%d_%H%M%S")

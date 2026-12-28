@@ -26,7 +26,7 @@ export PYTHONPATH=src
 - ngspice：路径在 `config.local.json`（或环境变量 `NGSPICE`）。**纯仿真/优化/容差不需要 lceda-pro。**
 - 嘉立创EDA 专业版：`E:/LCEDA-Pro/lceda-pro.exe`（4.1.140），仅 `build / inspect / search / apply / verify / flow` 需要；headless 运行、不弹窗；同一时刻只开一个 session，脚本结束即关。
 - 子命令：`doctor`、`search`、`build`、`inspect`、`ir`、`map`、`spice`、`sim`、`optimize`、`montecarlo`、`pcb`、`agent`（`run|status|resume|list`）、`flow`（`list|run|status|resume`）。
-- **Web Agent（需求 → 报告 → PCB 全链路）**：`web\start.bat` 或 `python web/server.py --open` → `http://127.0.0.1:8765`。等价 CLI：`python -m lceda_sim_agent agent run "<需求>"`（停在 `waiting_approval`）→ `agent resume <run_id>`（回写 → 复验 → PCB → 终版报告）；`--design auto|force|off`（默认 auto：模板优先、无匹配时自动 AI 自由设计；force 总是自由设计；Web 下拉框选「AI 自由设计」等价 force）、`--no-llm` 规则解析、`--case` 强制模板、`--auto-approve` 跳过审批。AI 自由设计阶段 `designflow.py`：LLM 输出 parts/nets/sources/measures/constraints（可内联 SPICE 子电路）→ 立创料号解析 → 合成网表快速仿真迭代 → 建真实 LCEDA 原理图并复验 → 写入 `cases/auto_<slug>/` 后交原流程；无 board 案例的 PCB 步骤自动走 `pcb_from_project`。产物在 `runs/agent/<run_id>/`（`report.md`、`report.html`、`assets/*.png`、`spec.json`、`opt.json`、`verify.json`、`pcb.json`、`state.json`）。
+- **Web Agent（需求 → 报告 → PCB 全链路）**：`web\start.bat` 或 `python web/server.py --open` → `http://127.0.0.1:8765`。等价 CLI：`python -m lceda_sim_agent agent run "<需求>"`（停在 `waiting_approval`）→ `agent resume <run_id>`（回写 → 复验 → PCB → 终版报告）；`--design auto|force|off`（默认 auto：模板缓存优先——相同目标直接复用缓存案例（~0.4 s 不调 LLM）、相似需求基于模板改写、否则自由设计；force 忽略缓存从零设计；off 旧内置模板模式仅兼容旧脚本/测试）、`--no-llm` 规则解析（仅 off）、`--case` 旧模板（仅 off）、`--auto-approve` 跳过审批并保存模板。Web 已去掉模板下拉框：默认全自由设计，确认报告（“可用”）即自动存为模板缓存 `designs_cache/<tpl_id>.json`，下次同类需求复用/改写；勾选「忽略模板缓存，重新自由设计」= force。AI 自由设计阶段 `designflow.py`：LLM 输出 parts/nets/sources/measures/constraints（可内联 SPICE 子电路）→ 立创料号解析 → 合成网表快速仿真迭代 → 建真实 LCEDA 原理图并复验 → 写入 `cases/auto_<slug>/` 后交原流程；无 board 案例的 PCB 步骤自动走 `pcb_from_project`。产物在 `runs/agent/<run_id>/`（`report.md`、`report.html`、`assets/*.png`、`spec.json`、`opt.json`、`verify.json`、`pcb.json`、`state.json`）。
 - 永远不要直接读写 `~/Documents/LCEDA-Pro/projects/**` 或 `.eprj3` 磁盘文件；只走 `lceda-pro` API（`lceda.py` 已封装）。
 
 ## 3. MCP 工具（`mcp_server.py`，14 个）
@@ -79,7 +79,8 @@ export PYTHONPATH=src
 | “给 C1 画 PCB 并出 Gerber” | `sim_flow_run(flow="c1_pcb_fab")`（推荐，带仿真门禁 + 回滚）或 `pcb_build(case="c1_ne5532_amp")` | 板框尺寸、器件数、布线写回（过孔/导线）、DRC 是否通过、制造包 zip 路径 |
 | “只同步 PCB 检查布局布线” | `pcb_build(case="c1_ne5532_amp", stages="prep,place,route")` | DRC 结果与违规明细 |
 | “用户只给了一句需求，要完整报告并确认后出板” | Web UI（`web\start.bat`）或 CLI `agent run "<需求>"` → 用户确认 → `agent resume <run_id>` | 报告（指标表/图表/原理图/BOM/注意事项）+ 回写复验 + PCB/制造包 |
-| “随便一个模拟电路需求（不是 3 个模板），也要设计→仿真→报告→PCB” | Web 下拉框选「AI 自由设计」或 CLI `agent run "<需求>" --design force`（auto 模式模板不匹配时也会自动走） | 自由设计迭代了几轮/每轮指标、最终器件清单与约束、报告、PCB DRC 与制造包 |
+| “随便一个模拟电路需求（不是 3 个模板），也要设计→仿真→报告→PCB” | Web 直接输入需求（默认全自由设计）或 CLI `agent run "<需求>"` | 自由设计迭代了几轮/每轮指标、是否复用缓存模板（template_used/相似度）、最终器件清单与约束、报告、PCB DRC 与制造包 |
+| “这次设计不错，下次类似的直接用” | 在审批时确认（Web「可用：存为模板并画 PCB」/ `agent resume <run_id>`） | 自动存模板（template_saved），下次同类需求复用 ~0.4 s；改需求数字会基于模板改写；`--design force`/勾选忽略缓存可重新设计 |
 | “给任意一个嘉立创EDA 工程出 PCB（不用 case.json）” | `pcb_project(project="C:/path/xxx.eprj3")` 或 Web 卡片 / `pcb-project <path>` | 自动配封装（位号→封装/立创编号、net_ok）、板框尺寸、器件数、自动布局/布线耗时、DRC、制造包路径 |
 | “原理图里有没有封装的器件，能自动配封装吗” | `pcb_project(project="...")`（默认自动配封装；不想改原理图传 `auto_footprint=false`） | 已配几个/保留几个/未匹配哪些（原因）、每个的封装与立创编号、替换前后网表是否一致 |
 | 自动配封装有几个配不上 / 用户给了某位号的料号 | 看 `footprint.unresolved`（ref/category/value/pins/reason/suggest）原样告诉用户；用户给料号后 `pcb_project(project="...", footprint_map={"R7": "C25804"})` 重跑 | 哪些位号没配上、为什么、需要用户补什么；指定料号后是否配上并出板 |

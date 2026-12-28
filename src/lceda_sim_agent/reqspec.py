@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional
 import requests
 
 PROVIDERS = {
-    "deepseek": {"base_url": "https://api.deepseek.com", "api_key_env": "DEEPSEEK_API_KEY", "default_model": "deepseek-flash"},
+    "deepseek": {"base_url": "https://api.deepseek.com", "api_key_env": "DEEPSEEK_API_KEY", "default_model": "deepseek-chat"},
     "dashscope": {"base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "api_key_env": "DASHSCOPE_API_KEY", "default_model": "qwen-plus"},
     "zhipu": {"base_url": "https://open.bigmodel.cn/api/paas/v4", "api_key_env": "ZHIPUAI_API_KEY", "default_model": "glm-4-flash"},
     "moonshot": {"base_url": "https://api.moonshot.cn/v1", "api_key_env": "MOONSHOT_API_KEY", "default_model": "moonshot-v1-8k"},
@@ -27,9 +27,26 @@ PROVIDERS = {
 }
 
 
+def _local_config() -> Dict[str, Any]:
+    """config.local.json (gitignored) may hold {"llm": {"provider", "api_key", "model"}}."""
+    p = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                     "config.local.json")
+    try:
+        with open(p, encoding="utf-8") as f:
+            return json.load(f) or {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def available_provider() -> Optional[Dict[str, str]]:
-    """First provider whose API key is present in the environment."""
-    want = os.environ.get("AGENT_PROVIDER")
+    """Provider: config.local.json llm.api_key first, else the first env key (DEEPSEEK_API_KEY ...)."""
+    llm = _local_config().get("llm") or {}
+    want = os.environ.get("AGENT_PROVIDER") or llm.get("provider")
+    if llm.get("api_key") and (not want or want in PROVIDERS):
+        name = want or "deepseek"
+        p = PROVIDERS.get(name) or PROVIDERS["deepseek"]
+        model = os.environ.get("AGENT_MODEL") or llm.get("model") or p["default_model"]
+        return {"provider": name, "base_url": p["base_url"], "key": str(llm["api_key"]), "model": model}
     for name, p in PROVIDERS.items():
         if want and want != name:
             continue

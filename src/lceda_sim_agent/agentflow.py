@@ -240,7 +240,8 @@ def run_agent(requirement: str, cases_dir: str, runs_dir: str, case_hint: Option
         "template": None, "title": None, "model": None, "source": None, "params": {}, "dir": run_dir,
         "steps": {}, "optimized": False, "base": None, "after": None, "opt": None,
         "verify": None, "pcb": None, "error": None, "started": now_stamp(),
-        "designed": False, "design": None,
+        "designed": False, "design": None, "template_used": None, "template_saved": None,
+        "design_cache_score": 0.0,
     }
     _save(run_dir, state)
     _event(run_dir, {"type": "log", "step": "start", "message": "开始解析需求"})
@@ -270,32 +271,58 @@ def run_agent(requirement: str, cases_dir: str, runs_dir: str, case_hint: Option
             raise
 
     try:
-        # 0. free-form design (when forced, or when the requirement matches no template in "auto" mode)
+        # 0. design step
+        #    design="auto"  : free-form AI design with template cache (reuse / adapt / fresh)
+        #    design="force" : free-form AI design, cache ignored (free redesign)
+        #    design="off"   : legacy hard-coded templates (reqspec.TEMPLATES; CLI/tests only)
         mode = str(design or "auto").lower()
         hint0 = case_hint if (case_hint and case_hint in reqspec.TEMPLATES) else None
-        use_design = False
         pre_parsed: Optional[Dict[str, Any]] = None
-        if mode == "force":
-            use_design = True
-        elif mode != "off" and not hint0:
-            try:
+        if mode == "off":
+            use_design = False
+            if not hint0:
                 pre_parsed = reqspec.parse_requirement(requirement, use_llm=use_llm)
-            except reqspec.NoTemplateError:
-                use_design = True
+        else:
+            use_design = True
 
         if use_design:
             def do_design():
+                from . import template_cache as tc
                 from .designflow import design_case
-                d = design_case(requirement, cases_dir, runs_dir, run_dir=run_dir, use_llm=use_llm, log=log)
+                tpl, sc = (None, 0.0)
+                if mode == "auto" and use_llm:
+                    tpl, sc = tc.match(requirement)
+                d = None
+                used_tpl = None
+                if tpl:
+                    if tc.same_targets(requirement, tpl):
+                        d = tc.reuse(tpl, cases_dir, runs_dir)
+                    if d is not None:
+                        used_tpl = tpl["id"]
+                        state["template_saved"] = tpl["id"]
+                        log(f"[design] template cache hit {tpl['id']} (score {sc}) -> reused case {d['case']} (no LLM)")
+                    else:
+                        log(f"[design] template cache hit {tpl['id']} (score {sc}); adapting cached design ...")
+                        d = design_case(requirement, cases_dir, runs_dir, run_dir=run_dir, use_llm=use_llm,
+                                        log=log, seed=tc.seed_design(tpl), seed_id=tpl["id"])
+                        d["based_on"] = tpl["id"]
+                else:
+                    if mode == "auto" and use_llm:
+                        log(f"[design] no template cache match (best score {sc}); free-form design ...")
+                    d = design_case(requirement, cases_dir, runs_dir, run_dir=run_dir, use_llm=use_llm, log=log)
                 state.update({"case": d["case"], "template": "auto_design", "title": d["title"],
-                              "model": d.get("model"), "source": "design", "params": {},
+                              "model": d.get("model"),
+                              "source": "template_cache" if d.get("reused") else "design", "params": {},
                               "description": d.get("description"), "topology": "",
                               "cautions": d.get("cautions") or [], "spec_path": d["spec_path"],
-                              "opt_spec_path": None, "designed": True, "design": d})
+                              "opt_spec_path": None, "designed": True, "design": d,
+                              "template_used": used_tpl, "design_cache_score": sc})
                 _save(run_dir, state)
                 return {"case": d["case"], "title": d["title"],
                         "iterations": len(d.get("iterations") or []),
-                        "parts": len(d.get("parts") or []), "constraints": d.get("constraints")}
+                        "parts": len(d.get("parts") or []), "constraints": d.get("constraints"),
+                        "reused": bool(d.get("reused")), "template": used_tpl, "score": sc,
+                        "based_on": d.get("based_on")}
 
             step("design", do_design)
 
@@ -406,7 +433,11 @@ def _summ(sid: str, res: Any) -> str:
     if not isinstance(res, dict):
         return ""
     if sid == "design":
-        return (f"{res.get('case')} · {res.get('title')} · 自由设计 {res.get('iterations')} 轮迭代 · "
+        if res.get("reused"):
+            return (f"{res.get('case')} · {res.get('title')} · 复用模板 {res.get('template')}"
+                    f"（相似度 {res.get('score')}，未调用 LLM）")
+        how = f"基于模板 {res.get('based_on')} 改写" if res.get("based_on") else "自由设计"
+        return (f"{res.get('case')} · {res.get('title')} · {how} {res.get('iterations')} 轮迭代 · "
                 f"{res.get('parts')} 个器件")
     if sid == "spec":
         return f"{res.get('case')} · {res.get('title')} · 来源 {res.get('source')}"
@@ -429,7 +460,8 @@ def _summ(sid: str, res: Any) -> str:
 def _public(state: Dict[str, Any]) -> Dict[str, Any]:
     keys = ("run_id", "status", "pending", "requirement", "case", "template", "title", "model", "source",
             "params", "description", "topology", "cautions", "optimized", "steps", "base", "after", "opt",
-            "verify", "pcb", "report_md", "assets", "error", "dir", "started", "designed")
+            "verify", "pcb", "report_md", "assets", "error", "dir", "started", "designed",
+            "template_used", "template_saved", "design_cache_score")
     out = {k: state.get(k) for k in keys}
     if isinstance(out.get("opt"), dict) and "trace" in out["opt"]:
         out["opt"] = {k: v for k, v in out["opt"].items() if k != "trace"}
@@ -497,6 +529,19 @@ def resume_agent(run_id: str, cases_dir: str, runs_dir: str, approve: bool = Tru
     state["pending"] = None
     _save(run_dir, state)
     _event(run_dir, {"type": "approved", "message": "用户已确认报告，开始回写与 PCB"})
+    # user said "可用" -> distil the accepted design into the template cache (unless already cached)
+    if state.get("designed") and not state.get("template_saved"):
+        try:
+            from . import template_cache as tc
+            tpl = tc.save_from_state(state, cases_dir)
+            if tpl:
+                state["template_saved"] = tpl["id"]
+                _save(run_dir, state)
+                _event(run_dir, {"type": "log", "step": "approve",
+                                 "message": f"用户确认可用，设计已存为模板 {tpl['id']}"})
+                log(f"[approve] design saved as template {tpl['id']}")
+        except Exception as e:  # noqa: BLE001
+            _event(run_dir, {"type": "log", "step": "approve", "message": f"模板保存跳过：{e}"})
 
     def step(sid: str, fn):
         rec = (state.get("steps") or {}).get(sid)

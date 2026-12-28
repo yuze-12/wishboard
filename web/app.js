@@ -98,6 +98,9 @@
         if (s.id === "pcb" && st.pcb && !st.pcb.skipped) {
           meta = st.pcb.drc_passed ? "DRC 通过" : "DRC 未通过";
         }
+        if (s.id === "design" && st.template_used) {
+          meta = "复用模板（" + (st.design_cache_score != null ? Math.round(st.design_cache_score * 100) + "%" : "缓存") + "）";
+        }
       } else if (status === "running") {
         meta = "运行中…";
       } else if (status === "failed") {
@@ -237,9 +240,10 @@
     $("downloads").innerHTML = "";
     $("runMeta").textContent = "提交中…";
     try {
+      const forceDesign = $("forceDesign") ? $("forceDesign").checked : false;
       const r = await api("/api/run", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ requirement: text, case: $("caseSel").value || null })
+        body: JSON.stringify({ requirement: text, force_design: forceDesign })
       });
       if (r.error) { $("runMeta").textContent = "错误：" + r.error; S.busy = false; $("btnRun").disabled = false; return; }
       S.runId = r.run_id;
@@ -379,12 +383,14 @@
         el.addEventListener("click", () => { $("req").value = b.examples[Number(el.dataset.i)]; $("req").focus(); });
       });
       const sel = $("caseSel");
-      (b.templates || []).forEach((t) => {
-        const o = document.createElement("option");
-        o.value = t.case;
-        o.textContent = t.title + (t.has_pcb ? " · 可出板" : " · 仿真");
-        sel.appendChild(o);
-      });
+      if (sel) {
+        (b.templates || []).forEach((t) => {
+          const o = document.createElement("option");
+          o.value = t.case || t.id;
+          o.textContent = t.title || t.id;
+          sel.appendChild(o);
+        });
+      }
       renderRecent(b.runs);
       renderSteps(null);
       if (b.runs && b.runs.length) {

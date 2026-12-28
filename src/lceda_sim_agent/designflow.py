@@ -100,7 +100,9 @@ SYSTEM_PROMPT = """你是资深模拟电路设计工程师，要把用户的自�
   [{{"ref":"VCC","pos":"VCC","neg":"0","spec":"DC 12"}}, {{"ref":"VEE","pos":"VEE","neg":"0","spec":"DC -12"}},
    {{"ref":"VIN","pos":"IN","neg":"0","spec":"DC 0 AC 1 SIN(0 0.5 1k)"}}]
   - AC 幅值必须为 1（这样 AC 指标直接等于增益）；瞬态输入幅度在 SIN(0 VIN FREQ) 里设，VIN 取期望输出峰峰值的一半；
-  - 单电源设计就用一个 VCC 源 + 偏置网络（如 VCC/2 分压）。
+  - 单电源设计就用一个 VCC 源 + 偏置网络（如 VCC/2 分压）；注意直流工作点：输入信号源 DC 为 0，
+    反相/同相输入一般要经隔直电容耦合到偏置点，反馈网络接输出到反相端，否则输入直流 0 会通过电阻把输出拉到饱和；
+    仿真后务必检查 vout_mean 是否等于期望静态工作点。
 
 四、analyses / measures / constraints
 - analyses: ["ac","tran"]（可只用一个）。
@@ -463,6 +465,24 @@ def build_case_project(case: Dict[str, Any], cases_dir: str, log=print) -> Dict[
 
 
 # --------------------------------------------------------------------------- feedback
+def _diagnose_hints(metrics: Dict[str, Any], constraints: List[Dict[str, Any]]) -> List[str]:
+    """Heuristic hints for common design mistakes, derived from the failed constraints + metrics."""
+    hints: List[str] = []
+    failed = [str(c.get("expr") or "") for c in (constraints or []) if not c.get("passed")]
+    if not failed:
+        return hints
+    vm = metrics.get("vout_mean")
+    g1 = metrics.get("gain_1k")
+    if any(("vout_mean" in e or "mean" in e or "offset" in e) for e in failed):
+        hints.append("直流工作点不对：单电源电路要用分压给同相端提供 VCC/2 偏置（并加旁路电容）；反相放大时输入信号"
+                     "必须先串联隔直电容再接输入电阻（IN → C → R1 → INN），不要把电容并联在电阻两端"
+                     "（并联不能隔直，输入源 DC=0 会把输出拉到饱和）。")
+    if any("gain" in e for e in failed) and isinstance(g1, (int, float)) and abs(g1) < 0.1:
+        hints.append("增益接近 0 通常是输出已饱和或输入被直流通路拉死：检查隔直电容是否串联在信号路径、"
+                     "反馈电阻是否接在 INN→OUT、同相端偏置是否正确。")
+    return hints
+
+
 def _feedback(it: int, metrics: Dict[str, Any], constraints: List[Dict[str, Any]], error: Optional[str]) -> str:
     lines = [f"第 {it} 轮验证未通过。"]
     if error:
@@ -475,15 +495,24 @@ def _feedback(it: int, metrics: Dict[str, Any], constraints: List[Dict[str, Any]
     if metrics:
         slim = {k: (round(v, 6) if isinstance(v, (int, float)) else v) for k, v in metrics.items()}
         lines.append("实测指标：" + json.dumps(slim, ensure_ascii=False))
+    for h in _diagnose_hints(metrics, constraints):
+        lines.append("排查提示：" + h)
     lines.append("请分析原因并修正设计（可改元件值/拓扑/模型/分析设置），使全部约束通过；只输出完整的新 JSON，不要解释。")
     return "\n".join(lines)
 
 
 # --------------------------------------------------------------------------- main
 def design_case(requirement: str, cases_dir: str, runs_dir: str, run_dir: Optional[str] = None,
-                use_llm: bool = True, max_iter: int = 4, log=print) -> Dict[str, Any]:
-    """Free-form design loop -> creates cases/auto_<slug>/ ready for the existing agent pipeline."""
+                use_llm: bool = True, max_iter: int = 4, log=print,
+                seed: Optional[Dict[str, Any]] = None, seed_id: Optional[str] = None) -> Dict[str, Any]:
+    """Free-form design loop -> creates cases/auto_<slug>/ ready for the existing agent pipeline.
+
+    seed: optional cached design (from template_cache.seed_design) used as a starting point; the
+    LLM may keep its topology and change values, or redesign freely when the new requirement differs.
+    """
     t0 = time.time()
+    cases_dir = os.path.abspath(cases_dir)
+    runs_dir = os.path.abspath(runs_dir)
     req = (requirement or "").strip()
     if not req:
         raise ValueError("requirement is empty")
@@ -494,10 +523,18 @@ def design_case(requirement: str, cases_dir: str, runs_dir: str, run_dir: Option
         {"role": "system", "content": system},
         {"role": "user", "content": "需求：" + req},
     ]
+    if seed:
+        messages.append({"role": "user", "content": (
+            "已有一个此前用户确认过的同类电路设计（模板 " + str(seed_id or "") + "），可作为起点："
+            "优先沿用其拓扑与思路，按新需求修改元件值/参数/指标约束；若新需求与它差异较大，也可重新设计。"
+            "已有设计 JSON：\n" + json.dumps(seed, ensure_ascii=False))})
     history: List[Dict[str, Any]] = []
     final_obj: Optional[Dict[str, Any]] = None
     passed = False
     last_error: Optional[str] = None
+    self_cases: set = set()
+    created_dirs: List[str] = []
+    last_case_id: Optional[str] = None
 
     for it in range(1, max_iter + 1):
         log(f"[design] iteration {it}/{max_iter}: asking LLM for a circuit design ...")
@@ -536,7 +573,16 @@ def design_case(requirement: str, cases_dir: str, runs_dir: str, run_dir: Option
             continue
         obj["parts"] = parts
 
-        case_id = f"auto_{obj['name']}"
+        base_id = f"auto_{obj['name']}"
+        case_id = base_id
+        k = 2
+        while case_id not in self_cases and os.path.exists(os.path.join(cases_dir, case_id, "case.json")):
+            case_id = f"{base_id}_{k}"
+            k += 1
+        if case_id not in self_cases and not os.path.exists(os.path.join(cases_dir, case_id)):
+            created_dirs.append(case_id)
+        self_cases.add(case_id)
+        last_case_id = case_id
         case: Dict[str, Any] = {
             "id": case_id, "title": obj["title"], "friendly": f"Auto {case_id}", "name": obj["name"],
             "description": obj["description"], "auto_designed": True,
@@ -557,7 +603,7 @@ def design_case(requirement: str, cases_dir: str, runs_dir: str, run_dir: Option
             spec["tran_cmd"] = obj["tran_cmd"]
         if obj.get("device_models"):
             spec["device_models"] = obj["device_models"]
-        spec_path = os.path.join(case_dir, "spec.json")
+        spec_path = os.path.abspath(os.path.join(case_dir, "spec.json"))
         dump_json(spec_path, spec)
 
         # fast simulation on the synthetic netlist
@@ -614,15 +660,21 @@ def design_case(requirement: str, cases_dir: str, runs_dir: str, run_dir: Option
         messages.append({"role": "user", "content": _feedback(it, metrics, cons, error)})
 
     if not passed or final_obj is None:
+        for cid in created_dirs:
+            try:
+                shutil.rmtree(os.path.join(cases_dir, cid), ignore_errors=True)
+            except Exception:  # noqa: BLE001
+                pass
         raise RuntimeError("free-form design failed within max_iter: " + (last_error or "constraints not met")
                            + " | last metrics: " + json.dumps(history[-1].get("metrics") or history[-1], ensure_ascii=False)[:400])
 
-    case_id = f"auto_{final_obj['name']}"
+    case_id = last_case_id or f"auto_{final_obj['name']}"
     case_dir = os.path.join(cases_dir, case_id)
     result = {
         "case": case_id, "title": final_obj["title"], "description": final_obj["description"],
         "cautions": final_obj["cautions"], "requirements": final_obj["requirements"],
-        "spec_path": os.path.join(case_dir, "spec.json"), "model": final_obj.get("_model"),
+        "spec_path": os.path.abspath(os.path.join(case_dir, "spec.json")), "model": final_obj.get("_model"),
+        "based_on": seed_id if seed else None,
         "iterations": history, "parts": [{k: p.get(k) for k in ("ref", "kind", "value", "lcsc", "mpn", "footprint")} for p in final_obj["parts"]],
         "nets": final_obj["nets"], "sources": final_obj["sources"], "measures": final_obj["measures"],
         "constraints": final_obj["constraints"], "seconds": round(time.time() - t0, 1),

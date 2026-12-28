@@ -38,22 +38,23 @@
         <textarea id="req" placeholder="例如：用 NE5532 做一个两级同相放大电路，总增益 4 倍，±12V 供电，带宽至少 200kHz，输出 ±4V 峰值不失真，直流失调小于 50mV……"></textarea>
         <div class="chips" id="examples"></div>
         <div class="row between">
-          <select id="caseSel" class="select"><option value="">自动匹配电路模板（3 个预置电路）</option><option value="__design__">AI 自由设计（任意电路：设计→建图→仿真迭代）</option></select>
+          <label class="chk"><input type="checkbox" id="forceDesign"> 忽略模板缓存，重新自由设计</label>
           <button id="btnRun" class="btn primary">开始分析 <span class="arrow">→</span></button>
         </div>
-        <div class="hint" style="margin-top:8px">模板 = 预置好的电路工程（目前 3 个：NE5532 两级放大 / 二阶带通 20k / Sallen-Key 低通 1k）。需求不匹配模板时会自动走 <b>AI 自由设计</b>（LLM 设计电路 → 立创EDA 建图 → 仿真迭代到达标 → 报告 → 确认 → PCB）；也可在下拉框直接选「AI 自由设计」强制自由设计。</div>
+        <div class="hint" style="margin-top:8px"><b>全自由设计</b>：AI 按需求设计任意模拟电路 → 立创EDA 建图 → 仿真迭代到达标 → 技术报告 → 你确认可用（确认即自动存为模板）→ PCB。同类需求再次出现会从<b>模板缓存</b>快速复用（不调 LLM）；需求数字变了会基于缓存模板改写；勾选「忽略模板缓存」则从零重新设计。</div>
       </div>
 
       <div class="card">
         <div class="card-title"><span class="idx">02</span> 执行流程</div>
         <div id="steps" class="steps"></div>
         <div id="approval" class="approval hidden">
-          <div class="approval-head"><span class="dot"></span> 请确认技术报告</div>
+          <div class="approval-head"><span class="dot"></span> 这次设计效果如何？可用就确认（会自动存为模板）</div>
           <div id="approvalSummary" class="approval-summary"></div>
           <div class="row">
-            <button id="btnApprove" class="btn primary">确认无误，开始画 PCB</button>
-            <button id="btnReject" class="btn ghost">指标不满意</button>
+            <button id="btnApprove" class="btn primary">可用：存为模板并画 PCB</button>
+            <button id="btnReject" class="btn ghost">不太行：不保存</button>
           </div>
+          <div class="hint" style="margin-top:6px">确认后本次设计会自动提炼成模板存入缓存，下次同类需求可直接复用；想大改就改上面的需求再点「开始分析」（或勾选「忽略模板缓存」）。</div>
         </div>
         <div id="runMeta" class="run-meta"></div>
         <div id="recent" class="recent"></div>

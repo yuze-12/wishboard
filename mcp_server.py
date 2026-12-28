@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # server inside the plugin folder and points LCEDA_SIM_ROOT / LCEDA_SIM_PYTHON here.
 ROOT = os.environ.get("LCEDA_SIM_ROOT") or HERE
 PY = os.environ.get("LCEDA_SIM_PYTHON") or sys.executable
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 
 if os.name == "nt":
     _si = subprocess.STARTUPINFO()
@@ -252,6 +252,7 @@ RECIPES = [
     {"say": "看 C1 的板子/制造包在哪", "do": "case_info(case='c1_ne5532_amp') → pcb.fab_zip / files（fab/pcb.png、Gerber、BOM、positions）"},
     {"say": "给任意一个嘉立创EDA 工程出 PCB（不用 case.json，自动配封装+自动布局+自动板框+布线+DRC+Gerber）", "do": "pcb_project(project='C:/path/to/xxx.eprj3') 或 pcb_project(project='工程名')"},
     {"say": "原理图里有没配封装的符号器件，出板前自动配封装", "do": "pcb_project(project='...') 默认自动配封装；只出板不改原理图传 auto_footprint=false"},
+    {"say": "任意模拟电路需求（不是模板）要设计+仿真+报告+PCB", "do": "Web Agent（http://127.0.0.1:8765）输入需求即可：默认全自由设计；确认报告即存为模板；CLI: agent run \"<需求>\" [--design auto|force|off]"},
     {"say": "自动配封装有几个配不上 / 用户指定了某个位号的料号", "do": "看返回的 footprint.unresolved（ref/category/value/pins/reason）并原样告诉用户；用户给料号后 pcb_project(project='...', footprint_map={'R7': 'C25804'}) 重跑"},
 ]
 
@@ -274,7 +275,7 @@ def guide():
         "name": "lceda-sim-agent",
         "version": VERSION,
         "root": ROOT,
-        "purpose": "嘉立创EDA (.eprj3) 工程：SPICE 仿真验证 → 约束门禁 → E96 优化 → 容差蒙特卡洛 → 回写原理图 → 复验 → 失败回滚 → PCB（任意工程自动配封装/自动布局/自动板框/自动布线/DRC）→ Gerber/BOM/坐标",
+        "purpose": "嘉立创EDA (.eprj3) 工程：SPICE 仿真验证 → 约束门禁 → E96 优化 → 容差蒙特卡洛 → 回写原理图 → 复验 → 失败回滚 → PCB（任意工程自动配封装/自动布局/自动板框/自动布线/DRC）→ Gerber/BOM/坐标；Web Agent 默认全自由设计（LLM 设计任意电路 → 立创EDA 建图 → 仿真迭代 → 报告 → 用户确认即可用则自动存为模板缓存，下次同类需求复用/改写）",
         "cases": cases,
         "flows": (flows or {}).get("flows") or [],
         "recipes": RECIPES,
@@ -285,7 +286,7 @@ def guide():
             "自动布局偏紧凑（spread 默认 1.35 可调大）；丝印位号可能压焊盘，未做铺铜/安装孔/机械约束；复杂板（多页/电源/差分/高速）仍需人工复核",
             "NE5532 行为级模型（GBW 10 MHz、SR 9 V/us、Vos 0.5 mV），非 TI 官方 SPICE 模型",
             "器件映射白名单：R/C/L、NE5532(C7426)、二极管、三极管；未识别会报 unmapped",
-            "只支持 3 个已建案例；新电路需先画原理图/写 case.json（含 board.positions_mil），再写 spec/opt_spec/mc_spec；flow 的 case 写死需复制 yaml",
+            "MCP 的 sim_*/pcb_* 工具仍基于 3 个已建模板案例（c1/c2/c3）；Web Agent（web/server.py + CLI agent run）默认全自由设计：LLM 设计任意电路 → 立创EDA 建图 → 仿真迭代 → 报告 → 确认可用则自动存为模板缓存（designs_cache/），同类需求复用（0.4 s，不调 LLM）或基于模板改写，--design force / 勾选忽略模板缓存则从零重新设计；自由设计器件需有仿真模型（R/C/L、NE5532/TL072/OP07 内置；其它器件由 LLM 写内联 .subckt）",
             "回写只改 Value，不改立创料号；仓库 cases/<id>/project 是镜像（PCB 完成后会同步回来），回写后的工程在 ~/Documents/LCEDA-Pro/projects/<工程名>/",
             "分析仅 AC/TRAN；无 DC/噪声/温度/FFT/参数扫描网格；优化只改无源器件值",
             "lceda_* 与 pcb_build 需要嘉立创EDA 专业版桌面客户端；纯仿真/优化/容差不需要",

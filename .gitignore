@@ -21,3 +21,9 @@ config.local.json
 # web server local logs / screenshots
 web/_*
 *.miora
+
+# accepted-design template cache (runtime)
+designs_cache/
+
+# free-form designed cases (runtime artifacts, referenced by designs_cache)
+cases/auto_*/

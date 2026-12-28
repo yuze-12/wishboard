@@ -504,3 +504,36 @@ ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通
 4. TRAN 窗口非整数周期 → 假直流失调（同旧工作室）；提示词要求 window 取信号周期整数倍；
 5. 自由设计每次重建原理图但 PCB 文档残留旧器件 → `pcb_auto.js` 只在 PCB 空时才 import → DRC 报 `Import Changes`；改为始终 `importChanges`；
 6. 自动布局偶发过挤（Device vs Device / copperThickness 违规）→ `pcb_from_project` DRC 失败自动 `spread×1.6` 重试一次。
+
+---
+
+## 全自由设计 + 模板缓存（2026-12-28，v0.8.0）
+
+### 做了什么
+
+- **非模板电路验证**：单电源 5V NE5532 反相放大器（增益 -4、偏置 2.5V、不削顶、带宽≥50kHz、输出均值偏差<0.15V）`agent run --auto-approve` 全链路通过：自由设计 1 轮 34.5 s（9 器件）→ sim_base 通过（gain_1k=3.999、vout_mean=2.509、clip=0）→ 报告 → 确认 → 复验 → PCB DRC 通过 → zip；确认后即删除模板选型；
+- **模板缓存 `template_cache.py`**（`designs_cache/<tpl_id>.json`，gitignore）：用户确认（approve）即 `save_from_state()` 把设计提炼为模板（原始需求/关键词/数字目标/完整设计 JSON/spec/case/uses）；`match()` Dice 相似度（中文二元组+英文词+数字）阈值 0.55；`same_targets()` 数字列表一致 → `reuse()` 直接跑缓存案例（不调 LLM 不重建）；数字不同 → `seed_design()` 给 `designflow.design_case(seed=...)` 让 LLM 基于模板改写；`_find_by_case` upsert 不重复；`list_templates()` 供 `/api/bootstrap`；
+- **agentflow**：`design` 语义改为 `auto`=缓存优先+自由设计（默认）、`force`=忽略缓存从零设计、`off`=旧内置模板（兼容测试/旧脚本）；`design` 步日志/摘要区分「复用模板（相似度）」「基于模板改写」「自由设计」；`resume_agent(approve=True)` 在用户确认时保存模板（`template_saved`），纯复用运行不重复存；`_public` 增加 `template_used/template_saved/design_cache_score`；
+- **designflow**：支持 `seed/seed_id`；案例目录名冲突自动加 `_2/_3` 后缀（避免自由设计覆盖缓存模板引用的案例）；失败时清理本次新建的案例目录；单电源直流工作点/输出饱和的排查提示（`_diagnose_hints`）与提示词规则；`cases_dir/runs_dir` 统一绝对路径（修相对路径下 spec 路径拼接翻倍 bug）；
+- **Web**：删掉模板下拉框（index.html 无 `caseSel`），改为「忽略模板缓存，重新自由设计」勾选框；审批卡片改为「这次设计效果如何？可用就确认（会自动存为模板）」+「可用：存为模板并画 PCB」/「不太行：不保存」；步骤条 design 步命中缓存时显示「复用模板（相似度%）」；`/api/run` 默认 `design=auto`，`force_design=true` → force，旧 API 显式传 `case=c1_...` 仍可走旧模板（off）；`/api/bootstrap` 的 `templates` 改为缓存模板列表；示例 5 条；
+- **LLM 配置**：`config.local.json` 增加 `llm: {provider, api_key, model}`，`reqspec.available_provider()` 优先读它（其次环境变量）；新 key 下 `deepseek-flash` 是长推理模型（设计提示词 6k token 全用于 reasoning 导致空回复）→ 默认模型改 `deepseek-chat`（4.6 s 返回）；用户级环境变量 `DEEPSEEK_API_KEY` 同步更新。
+
+### 验证结果（真实运行）
+
+| 场景 | 结果 |
+|---|---|
+| 新需求（单电源 5V 反相放大 增益 -4）自由设计 | design 1 轮 34.5 s → sim_base 通过 → 报告 → approve → 存 `tpl_ne5532_5v_4_2_5v_5865f4` → PCB DRC 通过（6 过孔+68 导线） |
+| 相同需求再跑 | 缓存命中（相似度 1.0）→ **design 0.25 s 复用（未调 LLM）** → 全链路 done，PCB DRC 通过 |
+| 改数字（增益 -2） | 缓存命中但数字不同 → 基于模板改写 2 轮 65.4 s → 通过 → approve 存 `tpl_ne5532_5v_2_2_5v_a95701` → PCB DRC 通过 |
+| `--design force`（忽略缓存） | 从零自由设计 1 轮 35.5 s 通过（7/7，8 器件），新案例目录 `auto_inv_amp_5v_ne5532`，不覆盖缓存案例 |
+| Web `/api/run`（缓存命中） | design 0.35 s 复用 → approve → done，PCB DRC 通过 |
+| Web `/api/run`（新需求 反相一阶低通） | 自由设计 35.4 s → approve → 存 `tpl_ne5532_2_fc_1khz_12v_...` → PCB DRC 通过 |
+| 缓存一致性 | 每个模板 `match(自身需求)` 相似度 1.0、`same_targets` True、`reuse()` 通过 |
+
+### 踩过的坑与解法
+
+1. 新 key 下 `deepseek-flash` 长推理：`finish_reason=length`、`reasoning_tokens=6000`、content 为空 → 换 `deepseek-chat`（4.6 s 正常返回 JSON）；
+2. 相对 `cases` 路径传给 `design_case` 时 `run_sim_case` 把相对 spec 路径再拼一次 case 目录 → 统一 `abspath`；
+3. 自由设计（force）LLM 可能取和已缓存案例同名 → 覆盖缓存引用的案例目录 → 案例 id 冲突自动加后缀；
+4. 单电源电路 LLM 常把隔直电容并联在电阻两端导致输出饱和（vout_mean≈3.49V、增益≈0）→ 提示词补充单电源直流工作点规则 + `_diagnose_hints` 排查提示后 1 轮通过；
+5. 失败的自由设计留下半成品案例目录 → 失败时清理本次新建目录。

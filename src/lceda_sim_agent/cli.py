@@ -478,7 +478,8 @@ def main(argv=None):
     sp.add_argument("--auto-approve", action="store_true", help="resume immediately after the report")
     sp.add_argument("--reject", action="store_true", help="reject a waiting_approval run")
     sp.add_argument("--design", choices=["auto", "force", "off"], default="auto",
-                    help="free-form AI design: auto (when no template matches), force, or off")
+                    help="design mode: auto (default: template cache reuse/adapt + free-form AI design), "
+                         "force (free design, ignore cache), off (legacy built-in templates)")
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(fn=cmd_agent)
 
