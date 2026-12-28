@@ -219,15 +219,22 @@ def render(info: Dict[str, Any]) -> str:
               f"与优化预测最大偏差 **{ver.get('max_deviation', 0):.2e}**（容差 {ver.get('tolerance', 0.01):.2f}）", ""]
     pcb = info.get("pcb")
     if pcb and not pcb.get("skipped"):
-        L += ["## 8. PCB 与打板文件", "",
+        L += ["## 8. PCB 与制造文件", "",
               f"- 板框：{float(pcb.get('board', {}).get('width_mm') or 0):.1f} × {float(pcb.get('board', {}).get('height_mm') or 0):.1f} mm；器件 {pcb.get('components')} 个",
               f"- 自动布线：{pcb.get('autoroute')}，{pcb.get('route_ms')} ms，{pcb.get('writeback')}",
               f"- DRC：{'通过' if pcb.get('drc_passed') else '未通过'}（违规 {pcb.get('drc_total')}）",
               f"- 制造包：`{pcb.get('fab_zip') or ''}`"]
+        man = pcb.get("fab_manifest") or []
+        if man:
+            L += ["", "| 文件 | 说明 | 大小 |", "|---|---|---|"]
+            for it in man:
+                L.append(f"| `{it.get('rel')}` | {it.get('label')} | {_human_size(it.get('bytes'))} |")
+            L += ["", f"> 打板：把 `gerber/` 下的 Gerber zip 直接上传嘉立创下单；`BOM.xlsx` 与 `positions.csv` 用于 SMT 贴片。"]
         if pcb.get("board_png"):
             L += ["", f"![PCB 板图]({pcb['board_png']})", ""]
-        for f in pcb.get("files") or []:
-            L.append(f"  - `{f}`")
+        if not man:
+            for f in pcb.get("files") or []:
+                L.append(f"  - `{f}`")
         L.append("")
 
     # conclusion
@@ -239,7 +246,7 @@ def render(info: Dict[str, Any]) -> str:
         final_ok = bool(bpass)
     pcb_done = bool(pcb) and not pcb.get("skipped")
     if pcb_done:
-        L.append(f"- 结论：**{'全部指标达标' if final_ok else '仍有指标未达标'}**；已完成回写、复验与 PCB 出板。")
+        L.append(f"- 结论：**{'全部指标达标' if final_ok else '仍有指标未达标'}**；已完成回写、复验、PCB 出板与制造包归档（Gerber / BOM / 贴片坐标 / 网表 / 原理图 / 报告）。")
     elif ver:
         L.append(f"- 结论：**{'全部指标达标' if final_ok else '仍有指标未达标'}**；已完成回写与复验。"
                  + ("该案例尚未定义 PCB 布局，未出板。" if pcb and pcb.get("skipped") else ""))
@@ -247,8 +254,20 @@ def render(info: Dict[str, Any]) -> str:
         L.append("- 结论：**全部指标达标**。请核对上方数据与图表；确认后回写原理图并进入 PCB 设计。")
     else:
         L.append("- 结论：**仍有指标未达标**（见上表 ❌ 项）。可调整指标或修改电路后重新运行。")
-    L += ["- 下一步：确认报告 → 回写原理图 → 复验 → PCB 布局/自动布线/DRC → 导出 Gerber/BOM/坐标。", ""]
+    L += ["- 下一步：确认报告 → 回写原理图 → 复验 → PCB 布局/自动布线/DRC → 导出制造包（Gerber/BOM/坐标/网表/原理图/报告）。", ""]
     return "\n".join(L) + "\n"
+
+
+def _human_size(n) -> str:
+    try:
+        n = int(n or 0)
+    except Exception:  # noqa: BLE001
+        return ""
+    if n < 1024:
+        return f"{n} B"
+    if n < 1024 * 1024:
+        return f"{n / 1024:.1f} KB"
+    return f"{n / 1024 / 1024:.2f} MB"
 
 
 # --------------------------------------------------------------------------- markdown -> html

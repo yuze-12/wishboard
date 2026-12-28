@@ -94,20 +94,45 @@ def run_view(run_id: str):
         downloads.append({"label": "原理图 PNG", "url": f"/api/asset/{run_id}/assets/schematic.png"})
     pcb = st.get("pcb") or {}
     if pcb and not pcb.get("skipped"):
+        fab_dir = pcb.get("fab_dir") or os.path.join(CASES_DIR, st.get("case") or "", "fab")
+        case_fab = os.path.join(CASES_DIR, st.get("case") or "", "fab")
+
+        def _fab(rel):
+            for base in (fab_dir, case_fab):
+                p = os.path.join(base, rel.replace("/", os.sep))
+                if os.path.isfile(p):
+                    return p
+            return None
+
+        def _dl(label, p):
+            rel = os.path.relpath(p, ROOT).replace("\\", "/")
+            downloads.append({"label": label, "url": "/api/file?path=" + urllib.parse.quote(rel)})
+
         if pcb.get("fab_zip") and os.path.isfile(pcb["fab_zip"]):
-            rel = os.path.relpath(pcb["fab_zip"], ROOT).replace("\\", "/")
-            downloads.append({"label": "制造包 zip", "url": "/api/file?path=" + urllib.parse.quote(rel)})
+            _dl("制造包 zip（全部打板文件）", pcb["fab_zip"])
         for rel in (pcb.get("files") or []):
-            if rel.endswith("pcb.png"):
+            base = os.path.basename(rel)
+            if base.endswith("-Gerber.zip"):
+                p = _fab(rel)
+                if p:
+                    _dl("Gerber 光绘 zip", p)
+            elif base == "BOM.xlsx":
+                p = _fab(rel)
+                if p:
+                    _dl("BOM (xlsx)", p)
+            elif base == "positions.csv":
+                p = _fab(rel)
+                if p:
+                    _dl("贴片坐标 (CSV)", p)
+            elif base == "3D.step":
+                p = _fab(rel)
+                if p:
+                    _dl("3D STEP", p)
+            elif base == "pcb.png":
                 downloads.append({"label": "PCB 板图", "url": f"/api/asset/{run_id}/assets/pcb.png"})
-            elif rel.endswith("BOM.xlsx"):
-                p = os.path.join(CASES_DIR, st.get("case") or "", "fab", rel)
-                if os.path.isfile(p):
-                    downloads.append({"label": "BOM (xlsx)", "url": "/api/file?path=" + urllib.parse.quote(os.path.relpath(p, ROOT).replace("\\", "/"))})
-            elif rel.endswith("positions.csv"):
-                p = os.path.join(CASES_DIR, st.get("case") or "", "fab", rel)
-                if os.path.isfile(p):
-                    downloads.append({"label": "贴片坐标", "url": "/api/file?path=" + urllib.parse.quote(os.path.relpath(p, ROOT).replace("\\", "/"))})
+        p = _fab("netlist.net")
+        if p:
+            _dl("网表 net", p)
     return {"state": st, "report_html": report_html, "report_info": info, "downloads": downloads}
 
 

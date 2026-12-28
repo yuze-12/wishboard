@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # server inside the plugin folder and points LCEDA_SIM_ROOT / LCEDA_SIM_PYTHON here.
 ROOT = os.environ.get("LCEDA_SIM_ROOT") or HERE
 PY = os.environ.get("LCEDA_SIM_PYTHON") or sys.executable
-VERSION = "0.8.1"
+VERSION = "0.9.0"
 
 if os.name == "nt":
     _si = subprocess.STARTUPINFO()
@@ -275,7 +275,7 @@ def guide():
         "name": "lceda-sim-agent",
         "version": VERSION,
         "root": ROOT,
-        "purpose": "嘉立创EDA (.eprj3) 工程：SPICE 仿真验证 → 约束门禁 → E96 优化 → 容差蒙特卡洛 → 回写原理图 → 复验 → 失败回滚 → PCB（任意工程自动配封装/自动布局/自动板框/自动布线/DRC）→ Gerber/BOM/坐标；Web Agent 默认全自由设计（LLM 设计任意电路 → 立创EDA 建图 → 仿真迭代 → 报告 → 用户确认即可用则自动存为模板缓存，下次同类需求复用/改写）",
+        "purpose": "愿成板（WishBoard，工程名 lceda-sim-agent）：嘉立创EDA (.eprj3) 工程：SPICE 仿真验证 → 约束门禁 → E96 优化 → 容差蒙特卡洛 → 回写原理图 → 复验 → 失败回滚 → PCB（任意工程自动配封装/自动布局/自动板框/自动布线/DRC）→ 制造包（Gerber/BOM/贴片坐标/网表/原理图/报告 zip）；Web Agent 默认全自由设计（LLM 设计任意电路 → 立创EDA 建图 → 仿真迭代 → 报告 → 用户确认即可用则自动存为模板缓存，下次同类需求复用/改写）",
         "cases": cases,
         "flows": (flows or {}).get("flows") or [],
         "recipes": RECIPES,

@@ -152,7 +152,9 @@ class TestWebServer(unittest.TestCase):
     def test_index_page(self):
         code, body = self._get("/")
         self.assertEqual(code, 200)
-        self.assertIn("LCEDA SIM AGENT", body)
+        self.assertIn("愿成板", body)
+        self.assertIn("WISHBOARD", body)
+        self.assertIn("制造包", body)
         self.assertIn("/static/app.js", body)
 
     def test_static(self):
@@ -270,6 +272,68 @@ class TestDesignStage(unittest.TestCase):
         from lceda_sim_agent.simrun import run_sim_case
         res = run_sim_case(d["case"], cases, runs, spec_name=d["spec_path"], tag="test_real")
         self.assertTrue(res["passed"], res.get("constraints"))
+
+
+class TestFabPackage(unittest.TestCase):
+    def test_pack_and_attach_report(self):
+        import zipfile
+        from lceda_sim_agent import pcb as pcbmod
+        tmp = tempfile.mkdtemp(prefix="fab_")
+        try:
+            run_dir = os.path.join(tmp, "run")
+            src = os.path.join(tmp, "src_fab")
+            cases_dir = os.path.join(tmp, "cases")
+            for d in (run_dir, os.path.join(src, "gerber"), os.path.join(cases_dir, "auto_demo")):
+                os.makedirs(d, exist_ok=True)
+            for rel, txt in (("gerber/Auto_auto_demo-Gerber.zip", "gerber-bytes"),
+                             ("BOM.xlsx", "bom"), ("positions.csv", "ref,x,y\nR1,1,2\n"), ("pcb.png", "png")):
+                with open(os.path.join(src, rel), "w", encoding="utf-8") as f:
+                    f.write(txt)
+            with open(os.path.join(cases_dir, "auto_demo", "netlist.net"), "w", encoding="utf-8") as f:
+                f.write("netlist")
+            os.makedirs(os.path.join(run_dir, "assets"), exist_ok=True)
+            with open(os.path.join(run_dir, "assets", "schematic.png"), "wb") as f:
+                f.write(b"png")
+            with open(os.path.join(run_dir, "report.md"), "w", encoding="utf-8") as f:
+                f.write("# draft\n")
+            res = {"fab_dir": src, "files": ["gerber/Auto_auto_demo-Gerber.zip", "BOM.xlsx", "positions.csv", "pcb.png"],
+                   "board": {"width_mm": 20.0, "height_mm": 16.5}, "components": 8, "autoroute": "ok",
+                   "route_ms": 1200, "writeback": "saved", "drc_passed": True, "drc_total": 0,
+                   "stages": {"route": {"autoroute": "ok", "drc_total": 0}}, "seconds": 30.0, "passed": True}
+            packed = pcbmod.pack_fab(run_dir, "auto_demo", res, cases_dir=cases_dir,
+                                     report_md=os.path.join(run_dir, "report.md"),
+                                     schematic_png=os.path.join(run_dir, "assets", "schematic.png"),
+                                     log=lambda *a, **k: None)
+            fab_dir = packed["fab_dir"]
+            self.assertEqual(fab_dir, os.path.join(run_dir, "fab"))
+            rels = {m["rel"] for m in packed["fab_manifest"]}
+            self.assertTrue({"gerber/Auto_auto_demo-Gerber.zip", "BOM.xlsx", "positions.csv", "pcb.png",
+                             "netlist.net", "schematic.png", "report.md", "制造说明.txt"} <= rels)
+            self.assertTrue(os.path.isfile(packed["fab_zip"]))
+            # final report is attached after _build_report and the zip is rebuilt
+            with open(os.path.join(run_dir, "report.md"), "w", encoding="utf-8") as f:
+                f.write("# final report\n")
+            final = pcbmod.attach_fab_report(run_dir, "auto_demo", packed, os.path.join(run_dir, "report.md"),
+                                             log=lambda *a, **k: None)
+            with zipfile.ZipFile(final["fab_zip"]) as z:
+                names = set(z.namelist())
+                self.assertIn("gerber/Auto_auto_demo-Gerber.zip", names)
+                self.assertIn("netlist.net", names)
+                self.assertIn("制造说明.txt", names)
+                self.assertEqual(z.read("report.md").decode("utf-8").replace("\r\n", "\n"), "# final report\n")
+            with open(os.path.join(fab_dir, "report.md"), encoding="utf-8") as f:
+                self.assertEqual(f.read().replace("\r\n", "\n"), "# final report\n")
+            # report section 8 renders the manifest table
+            md = rpt.render({"title": "demo", "case": "auto_demo", "requirement": "demo", "topology": "",
+                             "items": [], "base_metrics": {"gain": 2.0}, "after_metrics": {"gain": 2.0},
+                             "optimized": False, "base_passed": True, "after_passed": True,
+                             "base_constraints": [], "constraints": [], "charts": {}, "bom": [], "cautions": [],
+                             "verify": None, "pcb": dict(final, board_png="assets/pcb.png")})
+            self.assertIn("PCB 与制造文件", md)
+            self.assertIn("BOM.xlsx", md)
+            self.assertIn("Gerber 光绘压缩包", md)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 class TestTemplateCache(unittest.TestCase):

@@ -452,6 +452,9 @@ def _summ(sid: str, res: Any) -> str:
         return f"{len(res.get('assets') or [])} 个图表/图片"
     if sid == "pcb":
         return f"DRC={'通过' if res.get('drc_passed') else '未通过'} · {res.get('writeback', '')}"
+    if sid == "final_report":
+        n = res.get("fab_files") or 0
+        return f"报告已归档" + (f" · 制造包 {n} 个文件" if n else "")
     if sid == "apply":
         return "回写 " + ", ".join(f"{c.get('ref')}→{c.get('after')}" for c in (res.get("changed") or []))
     return ""
@@ -674,22 +677,39 @@ def resume_agent(run_id: str, cases_dir: str, runs_dir: str, approve: bool = Tru
         state["pcb"] = pcb_res
         _save(run_dir, state)
 
-        # 8. final report (with verify + pcb) + copy to cases/<id>/reports/<run_id>/
+        # 8. final report (with verify + pcb + manufacturing package) + copy to cases/<id>/reports/<run_id>/
         def do_final():
-            r = _build_report(run_dir, state, cases_dir)
             import shutil
+            pcb_res = state.get("pcb") or {}
+            fab_files = 0
+            if pcb_res and not pcb_res.get("skipped") and pcb_res.get("fab_dir"):
+                sch_png = os.path.join(run_dir, "assets", "schematic.png")
+                packed = pcbmod.pack_fab(run_dir, state["case"], pcb_res, cases_dir=cases_dir,
+                                         report_md=os.path.join(run_dir, REPORT_NAME),
+                                         schematic_png=sch_png if os.path.isfile(sch_png) else None)
+                state["pcb"] = packed
+                _save(run_dir, state)
+                fab_files = len(packed.get("fab_manifest") or [])
+            r = _build_report(run_dir, state, cases_dir)
+            if fab_files:
+                state["pcb"] = pcbmod.attach_fab_report(run_dir, state["case"], state["pcb"],
+                                                        os.path.join(run_dir, REPORT_NAME))
+                _save(run_dir, state)
             dst_dir = os.path.join(cases_dir, state["case"], "reports", state["run_id"])
             os.makedirs(dst_dir, exist_ok=True)
             shutil.copyfile(os.path.join(run_dir, REPORT_NAME), os.path.join(dst_dir, REPORT_NAME))
             assets = os.path.join(run_dir, "assets")
             if os.path.isdir(assets):
                 shutil.copytree(assets, os.path.join(dst_dir, "assets"), dirs_exist_ok=True)
-            return {"report": r["report"], "copied_to": dst_dir}
+            fab_zip = (state.get("pcb") or {}).get("fab_zip")
+            if fab_files and fab_zip and os.path.isfile(fab_zip):
+                shutil.copyfile(fab_zip, os.path.join(dst_dir, os.path.basename(fab_zip)))
+            return {"report": r["report"], "copied_to": dst_dir, "fab_files": fab_files}
 
         step("final_report", do_final)
         state["status"] = "done"
         _save(run_dir, state)
-        _event(run_dir, {"type": "done", "message": "全流程完成：报告、回写复验与 PCB 出板"})
+        _event(run_dir, {"type": "done", "message": "全流程完成：报告、回写复验、PCB 出板与制造包归档"})
         log("[done] 全流程完成")
         return _public(state)
 

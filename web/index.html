@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>LCEDA SIM AGENT · 电路设计 Agent</title>
+  <title>愿成板 WishBoard · 一句话到可制造 PCB 的电路 Agent</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -21,8 +21,8 @@
         </svg>
       </div>
       <div>
-        <div class="brand-name">LCEDA SIM AGENT <span class="ver">v0.8</span></div>
-        <div class="brand-sub">需求 → 自由设计 → 建图仿真 → 技术报告 → 确认 → PCB 打板</div>
+        <div class="brand-name">愿成板 <span class="brand-en">WISHBOARD</span> <span class="ver">v0.9</span></div>
+        <div class="brand-sub">许愿即出板：一句话需求 → 自由设计 → 建图仿真 → 技术报告 → 确认 → PCB 与制造包（Gerber/BOM/坐标）</div>
       </div>
     </div>
     <div class="top-right">
@@ -40,7 +40,7 @@
         <label class="chk"><input type="checkbox" id="forceDesign"> 忽略模板缓存，重新自由设计</label>
         <button id="btnRun" class="btn primary">开始分析 <span class="arrow">→</span></button>
       </div>
-      <div class="hint" style="margin-top:8px"><b>全自由设计</b>：AI 按需求设计任意模拟电路 → 立创EDA 建图 → 仿真迭代到达标 → 技术报告 → 你确认可用（确认即自动存为模板）→ PCB。同类需求再次出现会从<b>模板缓存</b>快速复用（不调 LLM）；需求数字变了会基于缓存模板改写；勾选「忽略模板缓存」则从零重新设计。每次生成都会新增一条「生成历史」（含执行流程 + 关键指标 + 技术报告），旧版本自动折叠保存，可随时展开回溯。</div>
+      <div class="hint" style="margin-top:8px"><b>全自由设计</b>：AI 按需求设计任意模拟电路 → 立创EDA 建图 → 仿真迭代到达标 → 技术报告 → 你确认可用（确认即自动存为模板）→ 回写复验 → PCB 出板 → <b>制造包</b>（Gerber/BOM/贴片坐标/网表/原理图/报告，打包为一个 zip）。同类需求再次出现会从<b>模板缓存</b>快速复用（不调 LLM）；需求数字变了会基于缓存模板改写；勾选「忽略模板缓存」则从零重新设计。每次生成都会新增一条「生成历史」（含执行流程 + 关键指标 + 技术报告），旧版本自动折叠保存，可随时展开回溯。</div>
     </section>
 
     <section class="history-wrap" id="historyWrap">
@@ -74,7 +74,7 @@
     </section>
   </main>
 
-  <footer class="foot">lceda-sim-agent · 本地运行 · 嘉立创EDA 专业版 + ngspice · <span id="footModel"></span></footer>
+  <footer class="foot">愿成板（WishBoard）· 本地运行 · 嘉立创EDA 专业版 + ngspice · <span id="footModel"></span> · 工程名 lceda-sim-agent</footer>
 
   <script src="/static/app.js"></script>
 </body>

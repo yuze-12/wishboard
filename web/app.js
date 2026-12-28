@@ -173,7 +173,7 @@
     } else {
       lines.push(`指标：基线 ${bPass}/${bCons.length} 全部通过，无需优化回写`);
     }
-    lines.push("确认后将：回写原理图 → 重导网表复验 → PCB 布局/自动布线/DRC → Gerber/BOM/坐标（约 45 秒）");
+    lines.push("确认后将：回写原理图 → 重导网表复验 → PCB 布局/自动布线/DRC → 制造包（Gerber/BOM/贴片坐标/网表/原理图/报告，约 45 秒）");
     return `<div class="approval">
       <div class="approval-head"><span class="dot"></span> 这次设计效果如何？可用就确认（会自动存为模板）</div>
       <div class="approval-summary">${esc(lines.join("\n"))}</div>

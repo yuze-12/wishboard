@@ -551,3 +551,11 @@ ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通
 - 用户反馈鼠标放在「生成历史」栏或 V27 标题上滚轮仍会翻页（上一版只把 `onHistoryWheel` 限制在标题栏/工具条上，实际仍会触发）；按要求**全局去掉**滚轮切换：删除 `web/app.js` 的 `onHistoryWheel`、`historyWrap` 的 `wheel` 监听与 `S.wheelAt`，`stepVersion` 仅保留给 `↑ 较新 / ↓ 较旧` 按钮使用；滚轮只做页面正常滚动；
 - `web/index.html` 更新按钮 tooltip 与提示文案（「切换版本请点 ↑ 较新 / ↓ 较旧 按钮或点击记录标题…滚轮只用于滚动页面，不会切换版本」）；README 同步；
 - `tests/test_agent_flow.py::TestDesignStage.test_static_and_units` 断言改为 `stepVersion` 存在且 `onHistoryWheel` / `"wheel"` 不存在；`node --check web/app.js`、5 项相关单测通过；运行中的 Web 服务（静态文件按请求读盘）返回的 `/app.js` 已无 wheel 相关代码，刷新页面即可生效。
+
+### 制造包闭环 + 更名「愿成板 WishBoard」（2026-12-29，v0.9.0）
+
+- 项目品牌名改为 **愿成板（WishBoard）**，副标题「许愿即出板：一句话到可制造 PCB 的闭环电路 Agent」；三字对仗「嘉立创」（嘉→愿 / 立→成 / 创→板），工程名仍为 `lceda-sim-agent`（MCP `serverInfo.name` 与插件包名保持不变）；Web 标题、页头、页脚、README 首屏同步更新；
+- **制造包端到端归档**：`pcb.pack_fab()` 把 PCB 阶段产物收进 `runs/agent/<run_id>/fab/`（Gerber zip、BOM.xlsx、positions.csv、pcb.png、netlist.net、schematic.png、report.md、pcb.json、制造说明.txt、fab_manifest.json），并打成一个交付 zip `runs/agent/<run_id>/<case>_fab_package.zip`；`agentflow` 的 `final_report` 步骤先打包、重建含制造文件清单表（文件 / 说明 / 大小）的技术报告，再用 `pcb.attach_fab_report()` 把最终报告写回包内并重打 zip；`final_report` 步骤摘要显示「报告已归档 · 制造包 N 个文件」；报告副本与制造包 zip 一并归档到 `cases/<id>/reports/<run_id>/`；
+- `web/server.py` `/api/run/<id>` 的 downloads 改为按 `pcb.fab_dir` 解析：制造包 zip、Gerber 光绘 zip、BOM (xlsx)、贴片坐标 (CSV)、网表 net、原理图 PNG、PCB 板图、报告 Markdown 全部可下载；
+- 实测：续跑被旧服务重启打断的 `agent_20261229_001441`（`resume_agent` 恢复未完成步骤）→ pcb 42.87 s DRC 通过 → 制造包 8 个文件 233 KB（Gerber 21.8 KB / BOM 7.0 KB / 坐标 4.1 KB / 网表 9.5 KB / 原理图 153.4 KB / 报告 3.0 KB / 板图 66.6 KB / 制造说明）→ final_report 1.15 s → done；8 个下载链接全部 200；
+- 测试：新增 `TestFabPackage.test_pack_and_attach_report`（打包内容、报告替换后重打 zip、报告第 8 节清单表）；`test_index_page` 改为断言「愿成板 / WISHBOARD / 制造包」；相关 27 项单测 + `scripts/smoke_mcp.py` 通过；插件包内 `server/mcp_server.py` 已同步。

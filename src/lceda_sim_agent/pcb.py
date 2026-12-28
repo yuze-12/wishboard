@@ -84,6 +84,129 @@ def _finish(res: Dict[str, Any], out_dir: str, name: str, ts: str, t0: float, lo
     return res
 
 
+_FAB_LABELS = {
+    "BOM.xlsx": "BOM 物料清单（xlsx，可直接上传立创下单）",
+    "positions.csv": "贴片坐标（CSV，SMT 贴片用）",
+    "pcb.png": "PCB 预览图",
+    "3D.step": "3D STEP 模型",
+    "netlist.net": "网表（Protel 2.0）",
+    "schematic.png": "原理图 PNG",
+    "report.md": "技术报告（Markdown）",
+    "pcb.json": "PCB 构建记录（JSON）",
+}
+
+
+def _fab_label(rel: str) -> str:
+    if rel.startswith("gerber/"):
+        return "Gerber 光绘压缩包（打板文件）"
+    return _FAB_LABELS.get(os.path.basename(rel), os.path.basename(rel))
+
+
+def _write_fab_zip(run_dir: str, case_id: str, dst: str) -> str:
+    zip_path = os.path.join(run_dir, f"{_safe_name(case_id)}_fab_package.zip")
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
+        for root, _dirs, files in os.walk(dst):
+            for fn in sorted(files):
+                p = os.path.join(root, fn)
+                z.write(p, os.path.relpath(p, dst).replace("\\", "/"))
+    return zip_path
+
+
+def _refresh_fab_zip(run_dir: str, case_id: str, res: Dict[str, Any], dst: str, manifest: List[Dict[str, Any]],
+                     log=print) -> Dict[str, Any]:
+    res = dict(res)
+    res["fab_dir"] = dst
+    res["fab_manifest"] = manifest
+    res["fab_zip"] = _write_fab_zip(run_dir, case_id, dst)
+    res["fab_bytes"] = os.path.getsize(res["fab_zip"])
+    dump_json(os.path.join(dst, "fab_manifest.json"),
+              {"case": case_id, "generated": time.strftime("%Y-%m-%d %H:%M:%S"), "files": manifest})
+    dump_json(os.path.join(dst, "pcb.json"), res)
+    dump_json(os.path.join(run_dir, "pcb.json"), res)
+    log(f"[fab] {len(manifest)} files -> {res['fab_zip']} ({res['fab_bytes']} bytes)")
+    return res
+
+
+def _write_fab_readme(dst: str, case_id: str, res: Dict[str, Any], manifest: List[Dict[str, Any]]) -> int:
+    board = res.get("board") or {}
+    route = (res.get("stages") or {}).get("route") or (res.get("steps") or {}).get("route") or {}
+    lines = [
+        f"制造包 · {case_id}",
+        f"生成时间: {time.strftime('%Y-%m-%d %H:%M:%S')}",
+        f"板框: {float(board.get('width_mm') or 0):.1f} x {float(board.get('height_mm') or 0):.1f} mm",
+        f"器件数: {res.get('components') or '?'}",
+        f"自动布线: {res.get('autoroute') or route.get('autoroute')}",
+        f"DRC: {'通过' if res.get('drc_passed') else '未通过'}（违规 {res.get('drc_total', route.get('drc_total'))}）",
+        "",
+        "文件说明:",
+    ]
+    for m in manifest:
+        lines.append(f"  - {m['rel']}: {m['label']} ({m['bytes']} bytes)")
+    lines += ["",
+              "打样说明: gerber/ 下的 Gerber zip 直接上传嘉立创下单；BOM.xlsx 与 positions.csv 用于 SMT 贴片；",
+              "netlist.net / schematic.png / report.md 为设计与验证记录。", ""]
+    readme = os.path.join(dst, "制造说明.txt")
+    with open(readme, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines))
+    return os.path.getsize(readme)
+
+
+def pack_fab(run_dir: str, case_id: str, res: Dict[str, Any], cases_dir: Optional[str] = None,
+             report_md: Optional[str] = None, schematic_png: Optional[str] = None, log=print) -> Dict[str, Any]:
+    """Archive the manufacturing outputs into <run_dir>/fab and bundle one delivery zip.
+
+    Contents: Gerber zip, BOM (xlsx), pick&place (csv), pcb.png, netlist.net, schematic.png,
+    report.md, pcb.json, 制造说明.txt, fab_manifest.json.  Updates res["fab_dir"], res["fab_zip"],
+    res["fab_manifest"] and writes <run_dir>/pcb.json.
+    """
+    src = res.get("fab_dir") or ""
+    run_dir = os.path.abspath(run_dir)
+    dst = os.path.join(run_dir, "fab")
+    if os.path.abspath(dst) != os.path.abspath(src) and os.path.isdir(dst):
+        shutil.rmtree(dst, ignore_errors=True)
+    os.makedirs(os.path.join(dst, "gerber"), exist_ok=True)
+    manifest: List[Dict[str, Any]] = []
+
+    def add(src_path: Optional[str], rel: str) -> bool:
+        if not src_path or not os.path.isfile(src_path):
+            return False
+        target = os.path.join(dst, rel.replace("/", os.sep))
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        if os.path.abspath(src_path) != os.path.abspath(target):
+            shutil.copyfile(src_path, target)
+        manifest.append({"rel": rel, "label": _fab_label(rel), "bytes": os.path.getsize(target)})
+        return True
+
+    for rel in res.get("files") or []:
+        add(os.path.join(src, rel), rel)
+    if cases_dir and case_id:
+        add(os.path.join(cases_dir, case_id, "netlist.net"), "netlist.net")
+    add(schematic_png, "schematic.png")
+    add(report_md, "report.md")
+    readme_bytes = _write_fab_readme(dst, case_id, res, manifest)
+    manifest.append({"rel": "制造说明.txt", "label": "制造说明（板框 / DRC / 文件清单）", "bytes": readme_bytes})
+    res2 = dict(res)
+    res2["fab_src"] = src
+    out = _refresh_fab_zip(run_dir, case_id, res2, dst, manifest, log)
+    return out
+
+
+def attach_fab_report(run_dir: str, case_id: str, res: Dict[str, Any], report_md: str, log=print) -> Dict[str, Any]:
+    """Copy the final report into the archived fab dir and rebuild the package zip."""
+    run_dir = os.path.abspath(run_dir)
+    dst = os.path.abspath(res.get("fab_dir") or os.path.join(run_dir, "fab"))
+    target = os.path.join(dst, "report.md")
+    if not (os.path.isfile(report_md) and os.path.isdir(dst)):
+        return res
+    shutil.copyfile(report_md, target)
+    manifest = [m for m in (res.get("fab_manifest") or []) if m.get("rel") not in ("report.md", "制造说明.txt")]
+    manifest.append({"rel": "report.md", "label": _fab_label("report.md"), "bytes": os.path.getsize(target)})
+    manifest.sort(key=lambda m: (0 if m["rel"].startswith("gerber/") else 1, m["rel"]))
+    readme_bytes = _write_fab_readme(dst, case_id, res, manifest)
+    manifest.append({"rel": "制造说明.txt", "label": "制造说明（板框 / DRC / 文件清单）", "bytes": readme_bytes})
+    return _refresh_fab_zip(run_dir, case_id, res, dst, manifest, log)
+
+
 def _footprint_block_message(fr: Dict[str, Any]) -> Optional[str]:
     """Human-readable message when some parts still have no footprint after auto assignment."""
     unres = fr.get("unresolved") or []
