@@ -109,6 +109,8 @@ def render(info: Dict[str, Any]) -> str:
             f"案例 `{info.get('case', '')}`"]
     if info.get("source") == "design":
         meta.append(f"方案设计：{info.get('model') or 'LLM'}（AI 自由设计）")
+    elif info.get("source") == "template_cache":
+        meta.append("方案来源：模板缓存（复用已确认设计）")
     elif info.get("model"):
         meta.append(f"指标提炼：{info['model']}" + ("（LLM）" if info.get("source") == "llm" else "（规则解析）"))
     else:

@@ -21,8 +21,8 @@
         </svg>
       </div>
       <div>
-        <div class="brand-name">LCEDA SIM AGENT <span class="ver">v0.4</span></div>
-        <div class="brand-sub">需求 → 技术指标 → 仿真优化 → 技术报告 → 确认 → PCB 打板</div>
+        <div class="brand-name">LCEDA SIM AGENT <span class="ver">v0.8</span></div>
+        <div class="brand-sub">需求 → 自由设计 → 建图仿真 → 技术报告 → 确认 → PCB 打板</div>
       </div>
     </div>
     <div class="top-right">
@@ -31,63 +31,46 @@
     </div>
   </header>
 
-  <main class="layout">
-    <section class="col-left">
-      <div class="card">
-        <div class="card-title"><span class="idx">01</span> 描述你的电路需求</div>
-        <textarea id="req" placeholder="例如：用 NE5532 做一个两级同相放大电路，总增益 4 倍，±12V 供电，带宽至少 200kHz，输出 ±4V 峰值不失真，直流失调小于 50mV……"></textarea>
-        <div class="chips" id="examples"></div>
-        <div class="row between">
-          <label class="chk"><input type="checkbox" id="forceDesign"> 忽略模板缓存，重新自由设计</label>
-          <button id="btnRun" class="btn primary">开始分析 <span class="arrow">→</span></button>
-        </div>
-        <div class="hint" style="margin-top:8px"><b>全自由设计</b>：AI 按需求设计任意模拟电路 → 立创EDA 建图 → 仿真迭代到达标 → 技术报告 → 你确认可用（确认即自动存为模板）→ PCB。同类需求再次出现会从<b>模板缓存</b>快速复用（不调 LLM）；需求数字变了会基于缓存模板改写；勾选「忽略模板缓存」则从零重新设计。</div>
+  <main class="layout-single">
+    <section class="card" id="reqCard">
+      <div class="card-title"><span class="idx">01</span> 描述你的电路需求</div>
+      <textarea id="req" placeholder="例如：用 NE5532 做一个两级同相放大电路，总增益 4 倍，±12V 供电，带宽至少 200kHz，输出 ±4V 峰值不失真，直流失调小于 50mV……"></textarea>
+      <div class="chips" id="examples"></div>
+      <div class="row between">
+        <label class="chk"><input type="checkbox" id="forceDesign"> 忽略模板缓存，重新自由设计</label>
+        <button id="btnRun" class="btn primary">开始分析 <span class="arrow">→</span></button>
       </div>
+      <div class="hint" style="margin-top:8px"><b>全自由设计</b>：AI 按需求设计任意模拟电路 → 立创EDA 建图 → 仿真迭代到达标 → 技术报告 → 你确认可用（确认即自动存为模板）→ PCB。同类需求再次出现会从<b>模板缓存</b>快速复用（不调 LLM）；需求数字变了会基于缓存模板改写；勾选「忽略模板缓存」则从零重新设计。每次生成都会新增一条「生成历史」（含执行流程 + 关键指标 + 技术报告），旧版本自动折叠保存，可随时展开回溯。</div>
+    </section>
 
-      <div class="card">
-        <div class="card-title"><span class="idx">02</span> 执行流程 <span id="stepsSrc" class="src-tag"></span></div>
-        <div id="steps" class="steps"></div>
-        <div id="approval" class="approval hidden">
-          <div class="approval-head"><span class="dot"></span> 这次设计效果如何？可用就确认（会自动存为模板）</div>
-          <div id="approvalSummary" class="approval-summary"></div>
-          <div class="row">
-            <button id="btnApprove" class="btn primary">可用：存为模板并画 PCB</button>
-            <button id="btnReject" class="btn ghost">不太行：不保存</button>
-          </div>
-          <div class="hint" style="margin-top:6px">确认后本次设计会自动提炼成模板存入缓存，下次同类需求可直接复用；想大改就改上面的需求再点「开始分析」（或勾选「忽略模板缓存」）。</div>
+    <section class="history-wrap" id="historyWrap">
+      <div class="history-bar">
+        <div class="history-title">
+          <span class="idx">H</span> 生成历史
+          <span class="history-sub">每条 = 一次生成（执行流程 · 关键指标 · 技术报告）；默认展开最新一版，旧版折叠保留</span>
         </div>
-        <div id="runMeta" class="run-meta"></div>
-        <div id="recent" class="recent"></div>
-      </div>
-
-      <div class="card" id="metricsCard" style="display:none">
-        <div class="card-title"><span class="idx">03</span> 关键指标 <span id="metricsSrc" class="src-tag"></span></div>
-        <div id="metrics" class="metrics"></div>
-      </div>
-
-      <div class="card">
-        <div class="card-title"><span class="idx">P</span> 任意工程出 PCB（自动配封装 · 自动布局 · 自动板框）</div>
-        <input id="projPath" class="input" placeholder=".eprj3 路径 / 工程目录 / 工程名，例如 C:/.../xxx.eprj3">
-        <label class="chk" style="margin-top:8px"><input type="checkbox" id="autoFp" checked> 自动配封装（没封装的器件自动匹配立创器件，改原理图前先备份工程）</label>
-        <input id="fpMap" class="input" style="margin-top:8px" placeholder="手动指定料号（可选，自动配不上时填）：R7=C25804, U9=C7426">
-        <div class="row between" style="margin-top:10px">
-          <span class="hint">自动配封装 → 同步原理图 → 自动布局 → 定板框 → 布线 → DRC → Gerber</span>
-          <button id="btnPcb" class="btn">出板 →</button>
+        <div class="history-nav">
+          <button id="verNewer" class="btn ghost sm" title="较新一版（滚轮向上）">↑ 较新</button>
+          <span id="verPos" class="ver-pos">—</span>
+          <button id="verOlder" class="btn ghost sm" title="较旧一版（滚轮向下）">↓ 较旧</button>
         </div>
-        <div id="pcbOut" class="pcb-out"></div>
+      </div>
+      <div class="history-tip">在历史记录区域<b>滚动鼠标滚轮</b>可切换任意历史版本；点击某条标题可展开/折叠该版本；报告区域内容较多时优先滚动报告内部。</div>
+      <div id="history" class="history">
+        <div class="empty">暂无生成记录：输入需求并点击「开始分析」。</div>
       </div>
     </section>
 
-    <section class="col-right">
-      <div class="card report-card">
-        <div class="card-head">
-          <div class="card-title"><span class="idx">04</span> 技术报告 <span id="reportSrc" class="src-tag"></span></div>
-          <div id="downloads" class="downloads"></div>
-        </div>
-        <div id="report" class="report-body">
-          <div class="empty">输入需求并点击「开始分析」——AI 将自由设计电路、建图并跑仿真迭代，生成带图表、原理图、BOM 与实物注意事项的技术报告。页面刚打开时这里显示的是<b>最近一次运行的历史记录</b>（可在「最近运行」切换），开始新分析后会替换为本次运行结果。</div>
-        </div>
+    <section class="card" id="pcbCard">
+      <div class="card-title"><span class="idx">P</span> 任意工程出 PCB（自动配封装 · 自动布局 · 自动板框）</div>
+      <input id="projPath" class="input" placeholder=".eprj3 路径 / 工程目录 / 工程名，例如 C:/.../xxx.eprj3">
+      <label class="chk" style="margin-top:8px"><input type="checkbox" id="autoFp" checked> 自动配封装（没封装的器件自动匹配立创器件，改原理图前先备份工程）</label>
+      <input id="fpMap" class="input" style="margin-top:8px" placeholder="手动指定料号（可选，自动配不上时填）：R7=C25804, U9=C7426">
+      <div class="row between" style="margin-top:10px">
+        <span class="hint">自动配封装 → 同步原理图 → 自动布局 → 定板框 → 布线 → DRC → Gerber</span>
+        <button id="btnPcb" class="btn">出板 →</button>
       </div>
+      <div id="pcbOut" class="pcb-out"></div>
     </section>
   </main>
 

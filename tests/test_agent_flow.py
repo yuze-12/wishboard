@@ -231,8 +231,12 @@ class TestDesignStage(unittest.TestCase):
         self.assertIn("forceDesign", html)
         self.assertIn("模板缓存", html)
         self.assertNotIn("caseSel", html)
+        self.assertIn("historyWrap", html)
+        self.assertIn("生成历史", html)
         js = open(os.path.join(ROOT, "web", "app.js"), encoding="utf-8").read()
         self.assertIn('id: "design"', js)
+        for needle in ("onHistoryWheel", "toggleRun", "selectRun", "hist-rec", "verNewer"):
+            self.assertIn(needle, js)
         from lceda_sim_agent import cli
         import contextlib
         import io

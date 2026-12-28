@@ -2,7 +2,10 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  const S = { runId: null, timer: null, boot: null, lastReportHtml: "", busy: false, liveRunId: null };
+  const S = {
+    runs: [], detail: {}, rendered: {}, active: null, busy: false, liveId: null,
+    pollTimer: null, wheelAt: 0, boot: null
+  };
 
   const STEPS = [
     { id: "design", label: "AI 自由设计（任意电路：建图 + 仿真迭代）" },
@@ -24,6 +27,17 @@
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  }
+
+  function nowStamp() {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  }
+
+  function fmtTime(s) {
+    const m = String(s || "").match(/^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})$/);
+    return m ? `${m[2]}-${m[3]} ${m[4]}:${m[5]}` : (s || "");
   }
 
   function fmtMetric(key, v) {
@@ -58,7 +72,7 @@
     return Math.abs(v - tv) <= Math.abs(tv) * tol + 1e-15;
   }
 
-  /* ------------------------------------------------------------------ steps */
+  /* ------------------------------------------------------------------ steps / metrics / approval (string builders) */
   function stepStatus(st, id) {
     const rec = (st.steps || {})[id];
     if (rec && rec.status) {
@@ -80,14 +94,12 @@
     return "pending";
   }
 
-  function renderSteps(st) {
-    const box = $("steps");
+  function stepsHTML(st) {
     if (!st) {
-      box.innerHTML = STEPS.map((s) => `<div class="step pending"><span class="dot"></span><span class="label">${esc(s.label)}</span><span class="meta">待开始</span></div>`).join("");
-      return;
+      return STEPS.map((s) => `<div class="step pending"><span class="dot"></span><span class="label">${esc(s.label)}</span><span class="meta">待开始</span></div>`).join("");
     }
-    box.innerHTML = STEPS.map((s) => {
-      let status = stepStatus(st, s.id);
+    return STEPS.map((s) => {
+      const status = stepStatus(st, s.id);
       let meta = "";
       const rec = (st.steps || {})[s.id];
       if (status === "ok") {
@@ -117,24 +129,21 @@
     }).join("");
   }
 
-  /* ------------------------------------------------------------------ metrics */
-  function renderMetrics(info, st) {
-    const card = $("metricsCard");
+  function metricsHTML(info) {
     const base0 = (info && info.base_metrics) || {};
     const items0 = (info && info.items) || [];
-    if (!items0.length && !Object.keys(base0).length) { card.style.display = "none"; return; }
-    card.style.display = "";
+    if (!items0.length && !Object.keys(base0).length) return "";
     if (!items0.length) {
       const cons = (info && (info.constraints || info.base_constraints)) || [];
       const npass = cons.filter((c) => c.passed).length;
-      const head = `<div class="metric"><div class="m-label">约束门禁</div><div class="m-val">${npass}/${cons.length}</div><div class="m-target">${npass === cons.length && cons.length ? "全部通过" : "有未通过项"}</div><span class="badge ${npass === cons.length && cons.length ? "ok" : "bad"}">${npass === cons.length && cons.length ? "通过" : "未过"}</span></div>`;
-      $("metrics").innerHTML = head + Object.keys(base0).map((k) =>
+      const okAll = npass === cons.length && cons.length > 0;
+      const head = `<div class="metric"><div class="m-label">约束门禁</div><div class="m-val">${npass}/${cons.length}</div><div class="m-target">${okAll ? "全部通过" : "有未通过项"}</div><span class="badge ${okAll ? "ok" : "bad"}">${okAll ? "通过" : "未过"}</span></div>`;
+      return head + Object.keys(base0).map((k) =>
         `<div class="metric"><div class="m-label">${esc(k)}</div><div class="m-val">${esc(fmtMetric(k, base0[k]))}</div><div class="m-target">实测</div></div>`).join("");
-      return;
     }
-    const base = base0, after = info.after_metrics || {};
-    const optimized = !!info.optimized;
-    $("metrics").innerHTML = info.items.map((it) => {
+    const base = base0, after = (info && info.after_metrics) || {};
+    const optimized = !!(info && info.optimized);
+    return items0.map((it) => {
       const b = base[it.key];
       const a = after[it.key];
       const ok = rowPassed(it, optimized ? a : b);
@@ -149,11 +158,8 @@
     }).join("");
   }
 
-  /* ------------------------------------------------------------------ approval */
-  function renderApproval(st, info) {
-    const box = $("approval");
-    if (st.status !== "waiting_approval") { box.classList.add("hidden"); return; }
-    box.classList.remove("hidden");
+  function approvalHTML(st, runId) {
+    if (st.status !== "waiting_approval") return "";
     const lines = [];
     lines.push("方案：" + (st.title || st.case));
     const bCons = (st.base && st.base.constraints) || [];
@@ -163,143 +169,287 @@
       const aPass = aCons.filter((c) => c.passed).length;
       lines.push(`指标：基线 ${bPass}/${bCons.length} → 优化后 ${aPass}/${aCons.length}（全部通过）`);
       const bp = st.opt.best_params || {}, basep = st.opt.base_params || {};
-      const parts = Object.keys(bp).map((k) => `${k} ${fmtOhm(basep[k])} → ${fmtOhm(bp[k])}`);
-      lines.push("将回写：" + parts.join("；"));
+      lines.push("将回写：" + Object.keys(bp).map((k) => `${k} ${fmtOhm(basep[k])} → ${fmtOhm(bp[k])}`).join("；"));
     } else {
       lines.push(`指标：基线 ${bPass}/${bCons.length} 全部通过，无需优化回写`);
     }
     lines.push("确认后将：回写原理图 → 重导网表复验 → PCB 布局/自动布线/DRC → Gerber/BOM/坐标（约 45 秒）");
-    $("approvalSummary").textContent = lines.join("\n");
+    return `<div class="approval">
+      <div class="approval-head"><span class="dot"></span> 这次设计效果如何？可用就确认（会自动存为模板）</div>
+      <div class="approval-summary">${esc(lines.join("\n"))}</div>
+      <div class="row">
+        <button class="btn primary" data-act="approve" data-run="${esc(runId)}">可用：存为模板并画 PCB</button>
+        <button class="btn ghost" data-act="reject" data-run="${esc(runId)}">不太行：不保存</button>
+      </div>
+      <div class="hint" style="margin-top:6px">确认后本次设计会自动提炼成模板存入缓存，下次同类需求可直接复用；想大改就改上面的需求再点「开始分析」（或勾选「忽略模板缓存」）。</div>
+    </div>`;
   }
 
-  function renderDownloads(list) {
-    const box = $("downloads");
-    box.innerHTML = (list || []).map((d) => `<a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.label)}</a>`).join("");
+  function downloadsHTML(list) {
+    return (list || []).map((d) => `<a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.label)}</a>`).join("");
   }
 
-  function renderRecent(runs) {
-    const box = $("recent");
-    box.innerHTML = (runs || []).slice(0, 6).map((r) =>
-      `<span class="chip" data-run="${esc(r.run_id)}" title="${esc(r.requirement || "")}">${esc(r.run_id.replace(/^agent_/, ""))} · ${esc(r.status)}</span>`
-    ).join("");
-    box.querySelectorAll(".chip").forEach((el) => el.addEventListener("click", () => loadRun(el.dataset.run)));
-  }
+  /* ------------------------------------------------------------------ history records */
+  function versionOf(idx) { return "v" + (S.runs.length - idx); }
 
-  /* ------------------------------------------------------------------ render */
-  function render(data) {
-    const st = data.state;
-    renderSteps(st);
-    renderMetrics(data.report_info, st);
-    renderApproval(st, data.report_info);
-    renderDownloads(data.downloads);
-    if (data.report_html && data.report_html !== S.lastReportHtml) {
-      $("report").innerHTML = data.report_html;
-      S.lastReportHtml = data.report_html;
+  function headerHTML(r, idx) {
+    const rid = r.run_id;
+    const isLatest = idx === 0;
+    const stt = String(r.status || "");
+    const cls = stt === "done" ? "ok" : /(running|waiting_approval)/.test(stt) ? "warn" : /(failed|rejected)/.test(stt) ? "bad" : "";
+    const d = S.detail[rid];
+    let extra = "";
+    if (d && d.state) {
+      const st = d.state;
+      if (st.template_saved) extra = " · 模板 " + st.template_saved;
+      else if (st.template_used) extra = " · 复用模板";
     }
-    const isLive = !!(S.liveRunId && st.run_id === S.liveRunId);
-    const tag = isLive ? "本次运行" : "历史记录（上次运行）";
-    ["stepsSrc", "metricsSrc", "reportSrc"].forEach((id) => {
-      const el = $(id);
-      if (el) { el.textContent = tag; el.className = "src-tag" + (isLive ? " live" : ""); }
-    });
-    const meta = [];
-    if (st.run_id) meta.push(st.run_id);
-    if (st.status) meta.push("状态：" + st.status);
-    if (st.model) meta.push("模型：" + st.model);
-    if (st.source) meta.push("解析：" + (st.source === "llm" ? "LLM" : "规则"));
-    if (st.error) meta.push("错误：" + st.error);
-    $("runMeta").textContent = meta.join(" ｜ ");
-    $("btnRun").disabled = st.status === "running" && S.busy;
+    const open = rid === S.active;
+    return `<span class="hist-ver">${versionOf(idx)}${isLatest ? " · 最新" : ""}</span>
+      <span class="pill ${cls}">${esc(stt)}</span>
+      <span class="hist-title">${esc(r.title || (stt === "running" ? "生成中…" : "（未命名）"))}</span>
+      <span class="hist-meta">${esc(String(rid).replace(/^agent_/, ""))} · ${esc(fmtTime(r.started))}${esc(extra)}</span>
+      <span class="hist-req" title="${esc(r.requirement || "")}">${esc((r.requirement || "").slice(0, 80))}</span>
+      <span class="chev">${open ? "▾" : "▸"}</span>`;
   }
 
-  /* ------------------------------------------------------------------ actions */
-  async function poll() {
-    if (!S.runId) return;
-    clearTimeout(S.timer);
+  function updateHeader(runId) {
+    const idx = S.runs.findIndex((r) => r.run_id === runId);
+    const el = document.querySelector(`.hist-rec[data-run="${runId}"]`);
+    if (idx < 0 || !el) return;
+    const head = el.querySelector(".hist-head");
+    if (head) head.innerHTML = headerHTML(S.runs[idx], idx);
+    el.classList.toggle("open", runId === S.active);
+  }
+
+  function renderNav() {
+    const idx = S.runs.findIndex((r) => r.run_id === S.active);
+    const n = S.runs.length;
+    if (!n) { $("verPos").textContent = "—"; $("verNewer").disabled = true; $("verOlder").disabled = true; return; }
+    if (idx < 0) {
+      $("verPos").textContent = `已折叠 · 共 ${n} 版`;
+      $("verNewer").disabled = false;
+      $("verOlder").disabled = false;
+      return;
+    }
+    $("verPos").textContent = `第 ${n - idx} / ${n} 版`;
+    $("verNewer").disabled = idx <= 0;
+    $("verOlder").disabled = idx >= n - 1;
+  }
+
+  function renderHistory() {
+    const box = $("history");
+    if (!S.runs.length) {
+      box.innerHTML = '<div class="empty">暂无生成记录：输入需求并点击「开始分析」。</div>';
+      renderNav();
+      return;
+    }
+    box.innerHTML = S.runs.map((r, i) => `<article class="hist-rec ${r.run_id === S.active ? "open" : ""}" data-run="${esc(r.run_id)}">
+        <div class="hist-head" data-run="${esc(r.run_id)}" role="button" tabindex="0">${headerHTML(r, i)}</div>
+        <div class="hist-body" id="body-${esc(r.run_id)}"></div>
+      </article>`).join("");
+    renderNav();
+    const a = S.active;
+    if (a && S.detail[a]) renderBody(a);
+    else if (a) {
+      const b = $("body-" + a);
+      if (b) b.innerHTML = '<div class="empty">加载中…</div>';
+      pollRun(a);
+    }
+  }
+
+  function renderBody(runId) {
+    const d = S.detail[runId];
+    const el = $("body-" + runId);
+    if (!el || !d) return;
+    const st = d.state || {};
+    const info = d.report_info || {};
+    const live = !!(S.liveId && st.run_id === S.liveId);
+    const bits = [];
+    if (st.model) bits.push("模型 " + st.model);
+    if (st.source === "template_cache") bits.push("复用模板" + (st.design_cache_score ? "（相似度 " + Math.round(st.design_cache_score * 100) + "%）" : ""));
+    else if (st.source === "design") bits.push("AI 自由设计");
+    if (st.template_saved) bits.push("模板已存 " + st.template_saved);
+    if (st.error) bits.push("错误：" + st.error);
+    const met = metricsHTML(info);
+    const appr = approvalHTML(st, runId);
+    const html = `<div class="hist-cols">
+      <div class="hist-left">
+        <div class="sub-card">
+          <div class="sub-title"><span class="idx">02</span> 执行流程 ${live ? '<span class="src-tag live">本次运行</span>' : '<span class="src-tag">历史记录</span>'}</div>
+          <div class="steps">${stepsHTML(st)}</div>
+          ${appr}
+          <div class="run-meta">${esc(bits.join(" ｜ "))}</div>
+        </div>
+        ${met ? `<div class="sub-card"><div class="sub-title"><span class="idx">03</span> 关键指标</div><div class="metrics">${met}</div></div>` : ""}
+      </div>
+      <div class="hist-right">
+        <div class="sub-card report-card">
+          <div class="sub-head"><div class="sub-title"><span class="idx">04</span> 技术报告</div><div class="downloads">${downloadsHTML(d.downloads)}</div></div>
+          <div class="report-body">${d.report_html || `<div class="empty">${st.status === "running" ? "运行中，报告生成后会显示在这里…" : "该次运行没有生成报告。"}</div>`}</div>
+        </div>
+      </div>
+    </div>`;
+    if (S.rendered[runId] === html) return;
+    S.rendered[runId] = html;
+    el.innerHTML = html;
+  }
+
+  function updateRunMeta(runId, st) {
+    const r = S.runs.find((x) => x.run_id === runId);
+    if (!r) return;
+    if (st.status) r.status = st.status;
+    if (st.title) r.title = st.title;
+    if (st.case) r.case = st.case;
+    if (st.requirement) r.requirement = st.requirement;
+  }
+
+  async function pollRun(runId) {
+    clearTimeout(S.pollTimer);
     try {
-      const data = await api("/api/run/" + encodeURIComponent(S.runId));
-      if (data.error) {
-        $("runMeta").textContent = "错误：" + data.error;
+      const d = await api("/api/run/" + encodeURIComponent(runId));
+      if (d && d.error) {
+        if (runId === S.active) { const b = $("body-" + runId); if (b) b.innerHTML = `<div class="empty">加载失败：${esc(d.error)}</div>`; }
         return;
       }
-      render(data);
-      const st = data.state.status;
+      if (!d || !d.state) return;
+      S.detail[runId] = d;
+      updateRunMeta(runId, d.state);
+      if (runId === S.active) renderBody(runId);
+      updateHeader(runId);
+      const st = d.state.status;
       if (st === "running") {
-        S.timer = setTimeout(poll, 900);
-      } else {
+        S.pollTimer = setTimeout(() => pollRun(runId), 900);
+        return;
+      }
+      if (runId === S.liveId) {
         S.busy = false;
         $("btnRun").disabled = false;
-        refreshRecent();
+        refreshRuns();
       }
     } catch (e) {
-      S.timer = setTimeout(poll, 1500);
+      S.pollTimer = setTimeout(() => pollRun(runId), 1500);
     }
   }
 
-  async function refreshRecent() {
+  function selectRun(runId, opts) {
+    opts = opts || {};
+    if (!S.runs.some((r) => r.run_id === runId)) return;
+    clearTimeout(S.pollTimer);
+    S.active = runId;
+    document.querySelectorAll(".hist-rec").forEach((el) => el.classList.toggle("open", el.dataset.run === runId));
+    S.runs.forEach((r) => updateHeader(r.run_id));
+    renderNav();
+    const d = S.detail[runId];
+    if (d) renderBody(runId);
+    else {
+      const b = $("body-" + runId);
+      if (b) b.innerHTML = '<div class="empty">加载中…</div>';
+    }
+    if (opts.scroll !== false) {
+      const el = document.querySelector(`.hist-rec[data-run="${runId}"]`);
+      if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    pollRun(runId);
+  }
+
+  function toggleRun(runId) {
+    if (S.active === runId) {
+      clearTimeout(S.pollTimer);
+      S.active = null;
+      document.querySelectorAll(".hist-rec").forEach((el) => el.classList.remove("open"));
+      S.runs.forEach((r) => updateHeader(r.run_id));
+      renderNav();
+      return;
+    }
+    selectRun(runId);
+  }
+
+  function stepVersion(delta) {
+    if (!S.runs.length) return;
+    const cur = S.runs.findIndex((r) => r.run_id === S.active);
+    if (cur < 0) { selectRun(S.runs[0].run_id); return; }   // collapsed -> expand the latest first
+    const nxt = cur + delta;
+    if (nxt < 0 || nxt >= S.runs.length) return;
+    selectRun(S.runs[nxt].run_id);
+  }
+
+  function onHistoryWheel(e) {
+    if (!S.runs.length) return;
+    const body = e.target.closest ? e.target.closest(".report-body") : null;
+    if (body && body.scrollHeight > body.clientHeight + 4) {
+      const atTop = body.scrollTop <= 0;
+      const atBottom = body.scrollTop + body.clientHeight >= body.scrollHeight - 2;
+      if ((e.deltaY < 0 && !atTop) || (e.deltaY > 0 && !atBottom)) return;
+    }
+    if (Math.abs(e.deltaY) < 4) return;
+    e.preventDefault();
+    const now = Date.now();
+    if (now - S.wheelAt < 380) return;
+    S.wheelAt = now;
+    stepVersion(e.deltaY > 0 ? 1 : -1);
+  }
+
+  async function refreshRuns() {
     try {
       const b = await api("/api/bootstrap");
-      renderRecent(b.runs);
+      S.boot = b;
+      const serverRuns = (b.runs || []).slice();
+      const ids = new Set(serverRuns.map((r) => r.run_id));
+      const newest = serverRuns.length ? serverRuns[0].run_id : "";
+      const merged = serverRuns.slice();
+      S.runs.forEach((r) => {
+        if (ids.has(r.run_id)) return;
+        if (!merged.length || r.run_id > newest) merged.unshift(r); else merged.push(r);
+      });
+      merged.sort((a, b) => (a.run_id < b.run_id ? 1 : a.run_id > b.run_id ? -1 : 0));
+      S.runs = merged;
+      const domIds = Array.from(document.querySelectorAll(".hist-rec")).map((el) => el.dataset.run);
+      const same = domIds.length === S.runs.length && domIds.every((x, i) => x === S.runs[i].run_id);
+      if (!same) renderHistory();
+      else { S.runs.forEach((r) => updateHeader(r.run_id)); renderNav(); }
     } catch (e) { /* ignore */ }
   }
 
+  /* ------------------------------------------------------------------ actions */
   async function startRun() {
     const text = $("req").value.trim();
     if (!text) { $("req").focus(); return; }
     S.busy = true;
     $("btnRun").disabled = true;
-    $("approval").classList.add("hidden");
-    S.lastReportHtml = "";
-    $("report").innerHTML = '<div class="empty">AI 正在自由设计电路、建图并运行仿真迭代…</div>';
-    renderSteps(null);
-    $("metricsCard").style.display = "none";
-    $("downloads").innerHTML = "";
-    $("runMeta").textContent = "提交中…";
-    ["stepsSrc", "metricsSrc", "reportSrc"].forEach((id) => {
-      const el = $(id);
-      if (el) { el.textContent = "本次运行（进行中）"; el.className = "src-tag live"; }
-    });
     try {
       const forceDesign = $("forceDesign") ? $("forceDesign").checked : false;
       const r = await api("/api/run", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ requirement: text, force_design: forceDesign })
       });
-      if (r.error) { $("runMeta").textContent = "错误：" + r.error; S.busy = false; $("btnRun").disabled = false; return; }
-      S.runId = r.run_id;
-      S.liveRunId = r.run_id;
-      poll();
+      if (r.error) { S.busy = false; $("btnRun").disabled = false; return; }
+      const runId = r.run_id;
+      S.liveId = runId;
+      delete S.detail[runId];
+      delete S.rendered[runId];
+      S.runs.unshift({ run_id: runId, status: "running", title: "生成中…", requirement: text, case: null, started: nowStamp() });
+      S.active = runId;
+      renderHistory();
+      const el = document.querySelector(`.hist-rec[data-run="${runId}"]`);
+      if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      pollRun(runId);
     } catch (e) {
-      $("runMeta").textContent = "请求失败：" + e;
-      S.busy = false; $("btnRun").disabled = false;
+      S.busy = false;
+      $("btnRun").disabled = false;
     }
   }
 
-  async function approve(flag) {
-    if (!S.runId) return;
-    $("approval").classList.add("hidden");
-    $("btnApprove").disabled = true;
-    $("btnReject").disabled = true;
+  async function approve(runId, flag) {
+    if (!runId) return;
     try {
       await api("/api/approve", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ run_id: S.runId, approve: flag })
+        body: JSON.stringify({ run_id: runId, approve: flag })
       });
       S.busy = flag;
-      S.timer = setTimeout(poll, 700);
-    } finally {
-      $("btnApprove").disabled = false;
-      $("btnReject").disabled = false;
-    }
-  }
-
-  function loadRun(runId) {
-    S.runId = runId;
-    S.lastReportHtml = "";
-    S.busy = false;
-    $("btnRun").disabled = false;
-    $("approval").classList.add("hidden");
-    poll();
+      pollRun(runId);
+    } catch (e) { /* ignore */ }
   }
 
   /* ------------------------------------------------------------------ generic pcb */
@@ -381,10 +531,22 @@
   /* ------------------------------------------------------------------ init */
   async function init() {
     $("btnRun").addEventListener("click", startRun);
-    $("btnApprove").addEventListener("click", () => approve(true));
-    $("btnReject").addEventListener("click", () => approve(false));
     $("btnPcb").addEventListener("click", startPcb);
     $("req").addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") startRun(); });
+    $("verNewer").addEventListener("click", () => stepVersion(-1));
+    $("verOlder").addEventListener("click", () => stepVersion(1));
+    $("historyWrap").addEventListener("wheel", onHistoryWheel, { passive: false });
+    $("history").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-act]");
+      if (btn) { e.stopPropagation(); approve(btn.dataset.run, btn.dataset.act === "approve"); return; }
+      const head = e.target.closest(".hist-head");
+      if (head) toggleRun(head.dataset.run);
+    });
+    $("history").addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const head = e.target.closest && e.target.closest(".hist-head");
+      if (head) { e.preventDefault(); toggleRun(head.dataset.run); }
+    });
     try {
       const b = await api("/api/bootstrap");
       S.boot = b;
@@ -392,31 +554,20 @@
       if (b.llm && b.llm.available) {
         pill.textContent = "LLM · " + b.llm.provider + " / " + b.llm.model;
         pill.classList.add("ok");
-        $("footModel").textContent = "指标提炼模型：" + b.llm.model + "（OpenAI 兼容接口）";
+        $("footModel").textContent = "设计/指标模型：" + b.llm.model + "（OpenAI 兼容接口）";
       } else {
-        pill.textContent = "规则解析模式（未检测到 API key）";
+        pill.textContent = "未检测到 API key";
         pill.classList.add("warn");
-        $("footModel").textContent = "未设置 LLM API key：使用规则解析";
+        $("footModel").textContent = "未设置 LLM API key";
       }
       $("examples").innerHTML = (b.examples || []).map((t, i) =>
         `<span class="chip" data-i="${i}">${esc(t.length > 26 ? t.slice(0, 26) + "…" : t)}</span>`).join("");
       $("examples").querySelectorAll(".chip").forEach((el) => {
         el.addEventListener("click", () => { $("req").value = b.examples[Number(el.dataset.i)]; $("req").focus(); });
       });
-      const sel = $("caseSel");
-      if (sel) {
-        (b.templates || []).forEach((t) => {
-          const o = document.createElement("option");
-          o.value = t.case || t.id;
-          o.textContent = t.title || t.id;
-          sel.appendChild(o);
-        });
-      }
-      renderRecent(b.runs);
-      renderSteps(null);
-      if (b.runs && b.runs.length) {
-        loadRun(b.runs[0].run_id);
-      }
+      S.runs = (b.runs || []).slice();
+      S.active = S.runs.length ? S.runs[0].run_id : null;
+      renderHistory();
     } catch (e) {
       $("llmPill").textContent = "后端未连接";
       $("llmPill").classList.add("warn");

@@ -70,7 +70,7 @@ def bootstrap():
                 "model": prov["model"] if prov else None},
         "templates": tpls,          # accepted designs in the template cache (free design is the default)
         "examples": EXAMPLES,
-        "runs": af.list_agent_runs(RUNS_DIR, 15),
+        "runs": af.list_agent_runs(RUNS_DIR, 200),
     }
 
 
