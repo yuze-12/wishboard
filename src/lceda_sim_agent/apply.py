@@ -183,8 +183,8 @@ def export_netlist(case: Dict[str, Any]) -> str:
     lc = Lceda()
     sid = lc.open(eprj_path(case), headless=True)
     try:
-        lc.activate(sid)
-        nl = lc.invoke_file(sid, "export_netlist.js", {"name": case["id"]})
+        lc.activate(sid, timeout_ms=120000)
+        nl = lc.invoke_file(sid, "export_netlist.js", {"name": case["id"]}, timeout_ms=120000)
         return nl["text"]
     finally:
         lc.close(sid, destroy=True)

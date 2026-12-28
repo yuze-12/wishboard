@@ -5,7 +5,7 @@
 
 **参赛话题：`#嘉立创EDA AI生态热身赛`** ｜ 赛道：**AI Agent 赛道** ｜ 周期：2026-12-25 ~ 2027-02-12
 
-> 当前状态：**W6 完成（2026-12-25）+ Agent 封装（2026-12-26）+ PCB 出板（2026-12-28）** —— W1 桥接/3 个 `.eprj3` 案例；W2 网表→IR→模型→ngspice；W3 仿真+指标+约束门禁；W4 优化（C2 → 75k/357/169k）+ 容差蒙特卡洛（C3）；W5 回写+复验（偏差 0）+ 门禁回滚（校验和一致）+ YAML 流程；W6 一键复现（19/19）+ 多模型矩阵（DeepSeek 2 模型 6/6）+ 架构/流程图；**Agent 层**：`AGENTS.md` + `mcp_server.py`（15 工具）+ WorkBuddy 插件；**PCB**：C1 原理图 → 30×20 mm 板 → 自动布线 → DRC 0 违规 → Gerber/BOM/坐标/板图。
+> 当前状态：**W6 完成（2026-12-25）+ Agent 封装（2026-12-26）+ PCB 出板（2026-12-28）+ Web Agent（2026-12-28）** —— W1 桥接/3 个 `.eprj3` 案例；W2 网表→IR→模型→ngspice；W3 仿真+指标+约束门禁；W4 优化（C2 → 75k/357/169k）+ 容差蒙特卡洛（C3）；W5 回写+复验（偏差 0）+ 门禁回滚（校验和一致）+ YAML 流程；W6 一键复现（19/19）+ 多模型矩阵（DeepSeek 2 模型 6/6）+ 架构/流程图；**Agent 层**：`AGENTS.md` + `mcp_server.py`（15 工具）+ WorkBuddy 插件；**PCB**：C1 原理图 → 30×20 mm 板 → 自动布线 → DRC 0 违规 → Gerber/BOM/坐标/板图；**Web Agent**：输入需求 → AI 提炼指标 → 仿真/优化循环 → 技术报告（图表/原理图/BOM/注意事项）→ 用户确认 → 回写复验 → PCB → 制造包（深色科技风界面 `web/start.bat`）。
 > 进度与周报见 [`docs/PROGRESS.md`](docs/PROGRESS.md)，目标验收表见 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)，复现说明 [`docs/REPRODUCE.md`](docs/REPRODUCE.md)，多模型矩阵 [`docs/MODEL_MATRIX.md`](docs/MODEL_MATRIX.md)，架构 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，完整任务书 [`docs/TASK.md`](docs/TASK.md)，AI 使用契约 [`AGENTS.md`](AGENTS.md)。
 
 ## 它解决什么问题
@@ -183,14 +183,19 @@ lceda-sim-agent/
 │   ├── simrun.py             # 跑一个案例的仿真（基线 netlist 或给定 netlist 文本）
 │   ├── apply.py              # 快照/回滚（sha256 校验）、经 API 回写器件 Value、导出网表
 │   ├── pcb.py                # 原理图→PCB：板框/同步/布局/自动布线/DRC/Gerber/BOM/坐标/板图 打包
+│   ├── reqspec.py            # 需求 → 模板/参数 → spec.json / opt_spec.json（LLM + 规则回退）
+│   ├── agentflow.py          # 需求→仿真→优化→报告→审批→回写→复验→PCB→终版报告 编排
+│   ├── charts.py             # 深色图表：Bode / 瞬态 / 前后对比 / 优化轨迹
+│   ├── report.py             # 技术报告 Markdown + md_to_html
 │   ├── flow.py               # YAML 流程引擎：模板/审批/门禁/回滚/事件日志
 │   ├── util.py               # 小工具（JSON 写出、时间戳）
-│   ├── cli.py                # 命令行：doctor/search/build/inspect/ir/map/spice/sim/optimize/montecarlo/pcb/flow
+│   ├── cli.py                # 命令行：doctor/search/build/inspect/ir/map/spice/sim/optimize/montecarlo/pcb/agent/flow
 │   └── js/                   # 注入编辑器执行的 JS 片段
 │       ├── pcb_prep.js           # 打开 PCB 页、画板框（边框层）、导入原理图变更
 │       ├── pcb_place.js          # 按布局坐标摆放器件
 │       ├── pcb_route.js          # 极速自动布线 + DRC（check + 明细）
 │       ├── pcb_export.js         # 导出 Gerber/BOM/坐标/3D/板图截图
+│       ├── export_sch_png.js     # 导出原理图 PNG（报告用）
 │       ├── create_project.js     # 新建 .eprj3 工程并打开原理图页
 │       ├── activate_schematic.js # 打开已有工程时激活原理图页
 │       ├── place_components.js   # 按立创编号放置器件（支持多单元，如 NE5532 两个 unit）
@@ -210,8 +215,10 @@ lceda-sim-agent/
 ├── tests/test_w4.py          # W4 测试（E96 工具、参数覆盖、C2 优化结果、C3 蒙特卡洛结果、实时小样本 MC）
 ├── tests/test_w5.py          # W5 测试（复验产物、回写网表、报告、流程状态/回滚校验和、实时审批流程）
 ├── tests/test_w6.py          # W6 测试（复现脚本、矩阵结果、文档/图、compat 配置）
+├── web/                      # Web Agent：server.py + index.html + app.js + style.css + start.bat
 ├── tests/test_agent.py       # Agent 层测试（AGENTS.md、MCP 协议/工具、插件包一致性）
 ├── tests/test_pcb.py         # PCB 测试（板布局、pcb.json、Gerber/BOM/坐标/zip、工程镜像、实时出板）
+├── tests/test_agent_flow.py  # 需求→报告→审批链路测试（解析/spec/图表/Web API/实时规则模式）
 └── runs/                     # 运行产物（git 忽略）
 ```
 
@@ -339,6 +346,52 @@ lceda-sim-agent/
 
 **文档与图**：`docs/ARCHITECTURE.md` + `docs/architecture.png` + `docs/flow.png`（`scripts/draw_diagrams.py` 生成）；`docs/REPRODUCE.md`；`docs/MODEL_MATRIX.md`。
 
+## 需求 → 技术报告 → PCB：Web Agent（2026-12-28）
+
+**一句话**：输入一句需求 → AI 提炼技术指标 → 基线仿真 → 不达标自动优化（E96）→ 生成技术报告（指标表、Bode/瞬态/前后对比/优化轨迹图、原理图、BOM、实物注意事项）→ 你确认 → 回写原理图 → 重导网表复验 → PCB 布局/自动布线/DRC → Gerber/BOM/坐标/板图。
+
+**启动**：
+
+```bash
+cd lceda-sim-agent
+web\start.bat                                  # 或: E:\python\python.exe web\server.py --open
+# 浏览器打开 http://127.0.0.1:8765
+```
+
+界面（深色科技风，零外部 CDN/框架）：左侧「描述需求 + 示例 + 模板下拉 → 执行流程 9 步实时状态 → 审批卡片 → 关键指标卡」；右侧「技术报告（图表/原理图/BOM/注意事项）+ 下载（报告 md、原理图 png、制造包 zip、BOM xlsx、贴片坐标、PCB 板图）」。
+
+**命令行等价**：
+
+```bash
+python -m lceda_sim_agent agent run "<需求>"        # 停在 waiting_approval（报告已生成）
+python -m lceda_sim_agent agent resume <run_id>     # 确认：回写 → 复验 → PCB → 终版报告
+python -m lceda_sim_agent agent status <run_id>     # 查状态 / 事件
+python -m lceda_sim_agent agent list
+```
+
+`--no-llm` 规则解析；`--case c1_ne5532_amp` 强制模板；`--auto-approve` 跳过审批；`--reject` 拒绝。
+
+**模块**：
+
+| 模块 | 作用 |
+|---|---|
+| `reqspec.py` | 需求 → 电路模板（C1 放大 / C2 带通 / C3 低通）+ 参数；LLM 走 OpenAI 兼容接口（DeepSeek/Qwen/GLM/Kimi/OpenAI，key 从环境变量，默认 `deepseek-flash`，失败自动退回规则解析）；渲染 `spec.json` / `opt_spec.json` |
+| `agentflow.py` | 编排：spec → sim_base → optimize → sim_opt → report → [审批] → apply → verify → pcb → final_report；状态/事件在 `runs/agent/<run_id>/`；中断可从断点恢复 |
+| `charts.py` | 深色图表：Bode（增益+相位）、瞬态、前后对比（相对目标误差）、优化轨迹 |
+| `report.py` | 技术报告 Markdown + 小型 `md_to_html` |
+| `js/export_sch_png.js` | 经 lceda-pro 导出原理图 PNG |
+| `web/server.py` | 标准库 HTTP：`/api/bootstrap`、`/api/run`、`/api/run/<id>`、`/api/approve`、`/api/asset/<id>/...`、`/api/file` |
+| `web/index.html` + `app.js` + `style.css` | 深色科技风单页 |
+
+**实测（2026-12-28）**：
+
+- **C1（放大）**：“用 NE5532 做两级同相放大…4 倍 / 200kHz / 失调 50mV” → LLM 提炼 5 项指标 → 基线 5/5 通过 → 报告（Bode、瞬态、对比、原理图、BOM、注意事项）→ 确认 → 复验 → PCB DRC 0 违规 → 制造包 zip。
+- **C2（带通）**：“二阶带通 20kHz、Q=10、增益 1.0” → 基线 0/3 → 优化 R5/R7/R6 80k/390/160k → **75k/357/169k**（32.7 s，225 次评估）→ 优化后 3/3 → 报告（+优化轨迹、前后对比、优化后 Bode）→ 确认 → 回写 → 复验偏差 **0.00e+00** → PCB（该案例未定义板框，跳过）。
+- **Web API 全流程**：`POST /api/run` → `waiting_approval`（report_html + downloads）→ `POST /api/approve` → `done`。
+- **测试**：`tests/test_agent_flow.py` 13 项（规则解析、spec 渲染、md/html、图表、Web API、规则模式实时运行）。
+
+**限制**：模板库目前只有 3 个电路（不自动发明拓扑）；LLM 只负责“选模板 + 提炼参数 + 写方案描述/注意事项”，约束表达式由模板确定性渲染；C2/C3 未定义 PCB 布局；C1 未加连接器。
+
 ## PCB 出板（2026-12-28）
 
 **命令**：`python -m lceda_sim_agent pcb c1_ne5532_amp`（或流程 `flow run c1_pcb_fab`：快照 → 仿真门禁 → PCB → 报告，失败自动回滚；MCP 工具 `pcb_build`）。
@@ -381,9 +434,11 @@ lceda-sim-agent/
 
 **顺带修复**：回滚原先用 `shutil.rmtree(工程目录)` 再拷贝，在 MCP 子进程环境下会被回收站钩子拦截导致回滚失败并留下损坏工程 → 改为**原地覆盖同步**（逐文件覆盖 + 逐文件删除多余项，不整目录删除）；`_do_rollback` 捕获异常写入 `rollback_error`，流程始终保存状态。
 
-## 已知限制（W6 + Agent + PCB 阶段）
+## 已知限制（W6 + Agent + PCB + Web 阶段）
 
+- **需求解析只支持 3 个模板电路**（C1 放大 / C2 带通 / C3 低通），不会自动发明新拓扑；新电路需先加模板与 `case.json`；
 - **PCB 仅 C1 已通**（30×20 mm、9 器件、自动布线、DRC 0、Gerber/BOM/坐标/板图）；C2/C3 尚未定义 `board` 布局；C1 还没有加输入/输出/电源连接器（J1/J2/J3），无铺铜、无丝印整理；
+- **Web Agent 需本机运行**（lceda-pro + ngspice）；LLM 需要环境变量 key（`DEEPSEEK_API_KEY` 等，未设置时自动退回规则解析）；`web/server.py` 只监听 `127.0.0.1`；
 - **A9 多模型兼容仅 1/3 家厂商**（DeepSeek）；需要其他厂商 API key 才能补齐矩阵；
 - **回写只改器件的 `Value` 字段**（原理图/仿真值），BOM 里的 `Supplier Part`（立创料号）仍是原器件料号；真实下单前需要把料号也换成同阻值的 E96 料号——列为后续改进；
 - 案例里的 NE5532 用行为级模型（GBW 10 MHz、SR 9 V/µs、Vos 0.5 mV、Rin 30 kΩ、Rout 30 Ω、摆幅裕量 1.5 V），不等同于厂商 SPICE 模型；

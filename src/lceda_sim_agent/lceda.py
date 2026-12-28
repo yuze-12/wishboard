@@ -204,9 +204,9 @@ class Lceda:
         return d.get("value")
 
     # -- high level helpers -------------------------------------------
-    def activate(self, session: str) -> Any:
+    def activate(self, session: str, timeout_ms: int = 120000) -> Any:
         """Activate the first schematic page (needed after opening an existing project)."""
-        return self.invoke_file(session, "activate_schematic.js")
+        return self.invoke_file(session, "activate_schematic.js", timeout_ms=timeout_ms)
 
     def save(self, session: str) -> Any:
         return self.invoke_file(session, "save.js")

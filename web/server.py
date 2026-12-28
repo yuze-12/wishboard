@@ -1,0 +1,279 @@
+# -*- coding: utf-8 -*-
+"""Local web server for the lceda-sim-agent requirement -> report -> PCB agent.
+
+Pure standard library (http.server).  Start:
+    python web/server.py --open          (or double-click web/start.bat)
+then open http://127.0.0.1:8765
+
+API:
+    GET  /                      -> web/index.html
+    GET  /api/bootstrap         -> templates, LLM availability, examples, recent runs
+    POST /api/run               -> {requirement, case?} start a run (background thread)
+    GET  /api/run/<run_id>      -> state + rendered report HTML + downloads
+    POST /api/approve           -> {run_id, approve} confirm the report -> write-back/verify/PCB
+    GET  /api/asset/<run_id>/<path>  -> files under runs/agent/<run_id>/ (charts, schematic, pcb png)
+    GET  /api/file?path=<rel>   -> download a file under the repo root (fab zip, BOM, ...)
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import mimetypes
+import os
+import sys
+import threading
+import time
+import urllib.parse
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "src"))
+
+from lceda_sim_agent import __version__  # noqa: E402
+from lceda_sim_agent import agentflow as af  # noqa: E402
+from lceda_sim_agent import report as rpt  # noqa: E402
+from lceda_sim_agent import reqspec  # noqa: E402
+
+CASES_DIR = os.path.join(ROOT, "cases")
+RUNS_DIR = os.path.join(ROOT, "runs")
+WEB_DIR = os.path.join(ROOT, "web")
+
+_BUSY = set()
+_LOCK = threading.Lock()
+
+EXAMPLES = [
+    "用 NE5532 做一个两级同相放大电路，总增益 4 倍，±12V 供电，带宽至少 200kHz，输入 1V 峰值时输出 ±4V 峰值不失真，直流失调小于 50mV，输出接 47Ω 隔离电阻和 10kΩ 负载",
+    "用 NE5532 设计一个二阶带通滤波器，中心频率 20kHz，Q=10，中心增益 1.0，±12V 供电",
+    "用 NE5532 设计一个 Sallen-Key 二阶低通滤波器，−3dB 截止频率约 650Hz，通带增益 1.0，±12V 供电",
+]
+
+
+def _read_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def bootstrap():
+    prov = reqspec.available_provider()
+    cases = []
+    for t in reqspec.template_list():
+        cid = t["case"]
+        met = _read_json(os.path.join(CASES_DIR, cid, "metrics.json")) or {}
+        pcb = _read_json(os.path.join(CASES_DIR, cid, "pcb.json")) or {}
+        case_json = _read_json(os.path.join(CASES_DIR, cid, "case.json")) or {}
+        cases.append({**t,
+                      "sim_passed": met.get("passed"),
+                      "has_pcb": bool(pcb.get("passed")),
+                      "drc_passed": pcb.get("drc_passed"),
+                      "board_mm": [case_json.get("board", {}).get("width_mm"), case_json.get("board", {}).get("height_mm")] if case_json.get("board") else None})
+    return {
+        "version": __version__,
+        "llm": {"available": bool(prov), "provider": prov["provider"] if prov else None,
+                "model": prov["model"] if prov else None},
+        "templates": cases,
+        "examples": EXAMPLES,
+        "runs": af.list_agent_runs(RUNS_DIR, 15),
+    }
+
+
+def run_view(run_id: str):
+    try:
+        st = af.status_agent(run_id, RUNS_DIR)
+    except Exception as e:  # noqa: BLE001
+        return {"error": str(e)}
+    run_dir = os.path.join(RUNS_DIR, "agent", run_id)
+    md_path = os.path.join(run_dir, "report.md")
+    report_html = ""
+    if os.path.isfile(md_path):
+        with open(md_path, encoding="utf-8") as f:
+            md = f.read()
+        report_html = rpt.md_to_html(md, asset_prefix=f"/api/asset/{run_id}/")
+    info = _read_json(os.path.join(run_dir, "report_info.json"))
+    downloads = []
+    if os.path.isfile(md_path):
+        downloads.append({"label": "报告 Markdown", "url": f"/api/asset/{run_id}/report.md"})
+    if os.path.isfile(os.path.join(run_dir, "assets", "schematic.png")):
+        downloads.append({"label": "原理图 PNG", "url": f"/api/asset/{run_id}/assets/schematic.png"})
+    pcb = st.get("pcb") or {}
+    if pcb and not pcb.get("skipped"):
+        if pcb.get("fab_zip") and os.path.isfile(pcb["fab_zip"]):
+            rel = os.path.relpath(pcb["fab_zip"], ROOT).replace("\\", "/")
+            downloads.append({"label": "制造包 zip", "url": "/api/file?path=" + urllib.parse.quote(rel)})
+        for rel in (pcb.get("files") or []):
+            if rel.endswith("pcb.png"):
+                downloads.append({"label": "PCB 板图", "url": f"/api/asset/{run_id}/assets/pcb.png"})
+            elif rel.endswith("BOM.xlsx"):
+                p = os.path.join(CASES_DIR, st.get("case") or "", "fab", rel)
+                if os.path.isfile(p):
+                    downloads.append({"label": "BOM (xlsx)", "url": "/api/file?path=" + urllib.parse.quote(os.path.relpath(p, ROOT).replace("\\", "/"))})
+            elif rel.endswith("positions.csv"):
+                p = os.path.join(CASES_DIR, st.get("case") or "", "fab", rel)
+                if os.path.isfile(p):
+                    downloads.append({"label": "贴片坐标", "url": "/api/file?path=" + urllib.parse.quote(os.path.relpath(p, ROOT).replace("\\", "/"))})
+    return {"state": st, "report_html": report_html, "report_info": info, "downloads": downloads}
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "LcedaSimAgent/" + __version__
+
+    def log_message(self, fmt, *args):  # keep the console quiet
+        return
+
+    def _send(self, code, body, ctype="application/json; charset=utf-8", extra=None):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body, ensure_ascii=False, default=str).encode("utf-8")
+        elif isinstance(body, str):
+            body = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except Exception:
+            pass
+
+    def _file(self, path, download=False):
+        if not os.path.isfile(path):
+            return self._send(404, {"error": "not found"})
+        ctype = mimetypes.guess_type(path)[0] or "application/octet-stream"
+        if ctype.startswith("text/") or ctype in ("application/json", "image/svg+xml"):
+            ctype += "; charset=utf-8"
+        with open(path, "rb") as f:
+            data = f.read()
+        extra = {}
+        if download:
+            fn = os.path.basename(path)
+            extra["Content-Disposition"] = "attachment; filename*=UTF-8''" + urllib.parse.quote(fn)
+        return self._send(200, data, ctype, extra)
+
+    def _body(self):
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            return json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+        except Exception:
+            return {}
+
+    # ------------------------------------------------------------------ GET
+    def do_GET(self):
+        u = urllib.parse.urlparse(self.path)
+        path, qs = u.path, urllib.parse.parse_qs(u.query)
+        try:
+            if path in ("/", "/index.html"):
+                return self._file(os.path.join(WEB_DIR, "index.html"))
+            if path.startswith("/static/"):
+                rel = path[len("/static/"):]
+                fp = os.path.abspath(os.path.join(WEB_DIR, rel))
+                if not fp.startswith(os.path.abspath(WEB_DIR) + os.sep):
+                    return self._send(403, {"error": "forbidden"})
+                return self._file(fp)
+            if path == "/api/bootstrap":
+                return self._send(200, bootstrap())
+            if path == "/api/runs":
+                return self._send(200, {"runs": af.list_agent_runs(RUNS_DIR, 20)})
+            if path.startswith("/api/run/"):
+                rid = path.split("/")[-1]
+                return self._send(200, run_view(rid))
+            if path.startswith("/api/asset/"):
+                parts = path.split("/")
+                rid = parts[3] if len(parts) > 3 else ""
+                rel = "/".join(parts[4:])
+                base = os.path.abspath(os.path.join(RUNS_DIR, "agent", rid))
+                fp = os.path.abspath(os.path.join(base, rel))
+                if not fp.startswith(base + os.sep) or not os.path.isfile(fp):
+                    return self._send(404, {"error": "not found"})
+                dl = os.path.splitext(fp)[1].lower() not in (".png", ".svg", ".jpg", ".md", ".html")
+                return self._file(fp, download=dl)
+            if path == "/api/file":
+                rel = (qs.get("path") or [""])[0]
+                fp = os.path.abspath(os.path.join(ROOT, rel))
+                if not fp.startswith(os.path.abspath(ROOT) + os.sep) or not os.path.isfile(fp):
+                    return self._send(404, {"error": "not found"})
+                return self._file(fp, download=True)
+            return self._send(404, {"error": "not found"})
+        except Exception as e:  # noqa: BLE001
+            return self._send(500, {"error": f"{type(e).__name__}: {e}"})
+
+    # ------------------------------------------------------------------ POST
+    def do_POST(self):
+        u = urllib.parse.urlparse(self.path)
+        path = u.path
+        body = self._body()
+        try:
+            if path == "/api/run":
+                text = (body.get("requirement") or "").strip()
+                if not text:
+                    return self._send(400, {"error": "requirement is empty"})
+                case_hint = body.get("case") or None
+                if case_hint and case_hint not in reqspec.TEMPLATES:
+                    case_hint = None
+                with _LOCK:
+                    rid = "agent_" + time.strftime("%Y%m%d_%H%M%S")
+                    n = 1
+                    while rid in _BUSY or os.path.isdir(os.path.join(RUNS_DIR, "agent", rid)):
+                        n += 1
+                        rid = "agent_" + time.strftime("%Y%m%d_%H%M%S") + f"_{n}"
+                    _BUSY.add(rid)
+
+                def worker():
+                    try:
+                        af.run_agent(text, CASES_DIR, RUNS_DIR, case_hint=case_hint, use_llm=True,
+                                     log=lambda *a, **k: None, run_id=rid)
+                    finally:
+                        with _LOCK:
+                            _BUSY.discard(rid)
+
+                threading.Thread(target=worker, daemon=True).start()
+                return self._send(200, {"run_id": rid})
+            if path == "/api/approve":
+                rid = str(body.get("run_id") or "")
+                approve = bool(body.get("approve", True))
+                if not rid or not os.path.isfile(os.path.join(RUNS_DIR, "agent", rid, "state.json")):
+                    return self._send(404, {"error": "run not found"})
+                with _LOCK:
+                    if rid in _BUSY:
+                        return self._send(409, {"error": "run is busy"})
+                    _BUSY.add(rid)
+
+                def worker2():
+                    try:
+                        af.resume_agent(rid, CASES_DIR, RUNS_DIR, approve=approve, log=lambda *a, **k: None)
+                    finally:
+                        with _LOCK:
+                            _BUSY.discard(rid)
+
+                threading.Thread(target=worker2, daemon=True).start()
+                return self._send(200, {"ok": True, "run_id": rid})
+            return self._send(404, {"error": "not found"})
+        except Exception as e:  # noqa: BLE001
+            return self._send(500, {"error": f"{type(e).__name__}: {e}"})
+
+
+def main():
+    ap = argparse.ArgumentParser(description="lceda-sim-agent web UI")
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--open", action="store_true", help="open the browser automatically")
+    args = ap.parse_args()
+    srv = ThreadingHTTPServer((args.host, args.port), Handler)
+    url = f"http://{args.host}:{args.port}/"
+    print(f"lceda-sim-agent web UI: {url}  (Ctrl+C to stop)")
+    if args.open:
+        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()
+
+
+if __name__ == "__main__":
+    main()

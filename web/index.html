@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LCEDA SIM AGENT · 电路设计 Agent</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="bg-grid"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 26 26" fill="none">
+          <path d="M3 7h6l3 4h6" stroke="#22d3ee" stroke-width="1.8" stroke-linecap="round"/>
+          <path d="M3 19h5l3-4h6" stroke="#3b82f6" stroke-width="1.8" stroke-linecap="round"/>
+          <circle cx="3" cy="7" r="1.8" fill="#fbbf24"/>
+          <circle cx="3" cy="19" r="1.8" fill="#fbbf24"/>
+          <path d="M15 8.2v9.6l7-4.8-7-4.8z" fill="#eafcff"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-name">LCEDA SIM AGENT <span class="ver">v0.4</span></div>
+        <div class="brand-sub">需求 → 技术指标 → 仿真优化 → 技术报告 → 确认 → PCB 打板</div>
+      </div>
+    </div>
+    <div class="top-right">
+      <span id="llmPill" class="pill">检测模型…</span>
+      <a class="pill link" href="http://127.0.0.1:8765/api/bootstrap" target="_blank" title="bootstrap 数据">API</a>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="col-left">
+      <div class="card">
+        <div class="card-title"><span class="idx">01</span> 描述你的电路需求</div>
+        <textarea id="req" placeholder="例如：用 NE5532 做一个两级同相放大电路，总增益 4 倍，±12V 供电，带宽至少 200kHz，输出 ±4V 峰值不失真，直流失调小于 50mV……"></textarea>
+        <div class="chips" id="examples"></div>
+        <div class="row between">
+          <select id="caseSel" class="select"><option value="">自动匹配电路模板</option></select>
+          <button id="btnRun" class="btn primary">开始分析 <span class="arrow">→</span></button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="idx">02</span> 执行流程</div>
+        <div id="steps" class="steps"></div>
+        <div id="approval" class="approval hidden">
+          <div class="approval-head"><span class="dot"></span> 请确认技术报告</div>
+          <div id="approvalSummary" class="approval-summary"></div>
+          <div class="row">
+            <button id="btnApprove" class="btn primary">确认无误，开始画 PCB</button>
+            <button id="btnReject" class="btn ghost">指标不满意</button>
+          </div>
+        </div>
+        <div id="runMeta" class="run-meta"></div>
+        <div id="recent" class="recent"></div>
+      </div>
+
+      <div class="card" id="metricsCard" style="display:none">
+        <div class="card-title"><span class="idx">03</span> 关键指标</div>
+        <div id="metrics" class="metrics"></div>
+      </div>
+    </section>
+
+    <section class="col-right">
+      <div class="card report-card">
+        <div class="card-head">
+          <div class="card-title"><span class="idx">04</span> 技术报告</div>
+          <div id="downloads" class="downloads"></div>
+        </div>
+        <div id="report" class="report-body">
+          <div class="empty">输入需求并点击「开始分析」——AI 将提炼技术指标、跑仿真与优化循环，生成带图表、原理图、BOM 与实物注意事项的技术报告。</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">lceda-sim-agent · 本地运行 · 嘉立创EDA 专业版 + ngspice · <span id="footModel"></span></footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

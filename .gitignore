@@ -17,3 +17,7 @@ desktop.ini
 
 # local machine config (ngspice path etc.)
 config.local.json
+
+# web server local logs / screenshots
+web/_*
+*.miora

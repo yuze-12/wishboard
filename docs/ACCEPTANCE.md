@@ -14,7 +14,7 @@
 | A7 | 门禁与回滚 | 故意改坏后门禁拦截并自动回滚；快照校验和一致 | 运行记录 + 校验和 | **通过**（W5） | `runs/flows/c2_corrupt_rollback_*/state.json`、`steps/verify.json`；R5→750kΩ 后 `gain_20k`=0.100 门禁失败 → 自动回滚，`rollback.checksum_match: true`，工程恢复为 75kΩ/357Ω/169kΩ |
 | A8 | 三案例可复现 | 按 README 命令从干净环境跑通 C1–C3，结果与预期一致 | 复现记录 | **通过**（W6） | `scripts/reproduce.py --tests` → **19/19 步通过**（`runs/reproduce/20261225_215445/summary.json`）；`docs/REPRODUCE.md`；`sim` 与已提交 `metrics.json` 偏差 `0.00e+00` |
 | A9 | 多模型兼容 | ≥3 家模型/宿主用同一版本、同一组案例跑通；注明模型名与版本、命令、预期、记录 | 兼容性矩阵表 | **进行中**（W6：1/3 家厂商） | `docs/MODEL_MATRIX.md`、`compat/results/matrix_20261225_215426.json`；DeepSeek `deepseek-flash` / `deepseek-v4-pro` 各 3/3 通过 + WorkBuddy 宿主（`deepseek-v4.1-flash-sg`）3/3；Qwen/GLM/Kimi/OpenAI 待 API key，harness 就绪 |
-| A10 | 交付完整 | 中文 README、目标验收表、视频、话题标签、连续 commit、架构/流程图 | 仓库检查 | **进行中**（W6：README/验收表/架构图/流程图/复现说明/矩阵已完成；Agent 封装：`AGENTS.md` + `mcp_server.py` + WorkBuddy 插件；演示视频与最终提交待 W7） | `README.md`、`docs/ARCHITECTURE.md`、`docs/architecture.png`、`docs/flow.png`、`docs/REPRODUCE.md`、`docs/MODEL_MATRIX.md`、`AGENTS.md`、`mcp_server.py`、`tests/test_agent.py`、`scripts/smoke_mcp.py` |
+| A10 | 交付完整 | 中文 README、目标验收表、视频、话题标签、连续 commit、架构/流程图 | 仓库检查 | **进行中**（README/验收表/架构图/流程图/复现说明/矩阵已完成；Agent 封装：`AGENTS.md` + `mcp_server.py` + WorkBuddy 插件；PCB 出板 C1；Web Agent：需求→报告→确认→PCB 全链路；演示视频与最终提交待 W7） | `README.md`、`docs/ARCHITECTURE.md`、`docs/architecture.png`、`docs/flow.png`、`docs/REPRODUCE.md`、`docs/MODEL_MATRIX.md`、`AGENTS.md`、`mcp_server.py`、`tests/test_agent.py`、`scripts/smoke_mcp.py`、`web/`、`tests/test_agent_flow.py` |
 
 ## W1 已核验的客观数字
 

@@ -1,6 +1,6 @@
 {
   "case": "c1_ne5532_amp",
-  "ts": "20261228_145133",
+  "ts": "20261228_151933",
   "project": "C:\\Users\\yuze\\Documents\\LCEDA-Pro\\projects\\C1 NE5532 两级放大\\C1 NE5532 两级放大.eprj3",
   "stages": [
     "prep",
@@ -52,7 +52,7 @@
     },
     "route": {
       "autoroute": "completed",
-      "route_ms": 5330,
+      "route_ms": 4937,
       "writeback": "已写回：过孔 8、导线 76、新建铺铜 0、重建铺铜 0",
       "drc_passed": true,
       "drc_total": 0,
@@ -82,9 +82,9 @@
     "positions.csv",
     "pcb.png"
   ],
-  "fab_zip": "C:\\Users\\yuze\\WorkBuddy AI\\2026-12-19-22-33-02\\lceda-sim-agent\\cases\\c1_ne5532_amp\\fab\\c1_ne5532_amp_pcb_fab_20261228_145133.zip",
+  "fab_zip": "C:\\Users\\yuze\\WorkBuddy AI\\2026-12-19-22-33-02\\lceda-sim-agent\\cases\\c1_ne5532_amp\\fab\\c1_ne5532_amp_pcb_fab_20261228_151933.zip",
   "passed": true,
   "error": null,
   "drc_passed": true,
-  "seconds": 34.5
+  "seconds": 29.8
 }

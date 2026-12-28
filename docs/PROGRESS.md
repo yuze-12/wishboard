@@ -353,3 +353,41 @@ ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通
 - C2/C3 定义 `board` 布局并出板（三案例全部「仿真→出板」）；
 - 深色科技风 Web Agent（前端 + 本地模型调用 + 审批卡片 + 波形/板图展示）；
 - W7：视频、README 定稿、`docs/SUBMIT.md`、GitHub 推送、报名。
+
+---
+
+## Web Agent：需求 → 技术报告 → 确认 → PCB（2026-12-28 晚）
+
+### 做了什么
+
+- `reqspec.py`：需求 → 模板 + 参数（LLM：OpenAI 兼容接口，默认 DeepSeek `deepseek-flash`，key 从环境变量；失败/无 key 退回规则解析）；渲染 `spec.json` / `opt_spec.json`（约束与目标函数由模板确定性生成）；
+- `agentflow.py`：编排 `spec → sim_base → optimize → sim_opt → report → [waiting_approval] → apply → verify → pcb → final_report`；状态/事件在 `runs/agent/<run_id>/`；支持 `resume` 从断点恢复；
+- `charts.py`（深色图表：Bode 增益+相位、瞬态、优化前后对比、优化轨迹）、`report.py`（技术报告 Markdown + `md_to_html`）、`js/export_sch_png.js`（原理图 PNG）；
+- `web/server.py`（标准库 HTTP：bootstrap / run / run_view / approve / asset / file）+ `web/index.html` + `app.js` + `style.css` + `start.bat`（深色科技风，零外部 CDN/框架）；
+- CLI：`agent run|status|resume|list`；`simrun.run_sim_case` 支持 `params` 覆盖与绝对 spec 路径；版本 0.4.0；插件 server 副本同步；
+- `tests/test_agent_flow.py` 13 项。
+
+### 验证结果（真实运行）
+
+| 场景 | 结果 |
+|---|---|
+| C1（LLM 解析）：“两级同相放大 4 倍 / 200kHz / 失调 50mV” | spec 4.5 s（deepseek-flash）→ 基线 5/5 通过 → 报告 4 图（Bode、瞬态、对比、原理图）+ BOM + 注意事项 → 确认 → 复验 10.4 s → PCB 30.7 s（DRC 0）→ 终版报告；制造包 zip 97 KB |
+| C2（LLM 解析）：“二阶带通 20kHz Q=10 增益 1.0” | 基线 0/3 → 优化 32.7 s（225 次评估）→ R5/R7/R6 = 75k/357/169k → 优化后 3/3 → 报告 5 图（Bode 前后、对比、轨迹、原理图）→ 确认 → 回写 22.5 s（含重导 BOM）→ 复验偏差 0.00e+00 → PCB 跳过（未定义板框） |
+| Web API 全流程 | `POST /api/run` → `waiting_approval`（report_html 3591 字符、downloads 2 项）→ `POST /api/approve` → `done`（downloads 6 项含制造包 zip/BOM/坐标/PCB 板图） |
+| 界面截图（Chrome headless） | 深色主题、9 步流水线、审批卡片、指标卡（前→后）、报告渲染（表格/图表/原理图）均正常 |
+| 测试 | `tests/test_agent_flow.py` 13 项 OK；`test_w1`–`test_w6`、`test_agent`、`test_pcb`、`smoke_mcp.py` 全过 |
+
+### 踩过的坑与解法
+
+1. 报告图表 `y = vecs.get("v(out)") or ...` 对 numpy 数组做真值判断报 ambiguous → 显式判 `is None`；
+2. 表格单元格里的 `|·|` 竖线破坏 Markdown 表 → 改为“绝对值 ≤ 50 mV”；
+3. 对比图对“≥ 下限”类指标按误差百分比画会被 13 倍带宽余量拉爆 → 按约束模式（min/max/absmax/±tol）计算误差；
+4. 优化后 BOM 仍显示基线值 → 审批前按 `best_params` 标注“优化后 E96 目标值”，回写后经 `export_bom.js` 重导 BOM 写入 `bom_after.csv` 并在终版报告注明料号需按新阻值更换；
+5. 一次 `lceda-pro invoke activate_schematic.js` 卡死（编辑器宿主状态异常，>2 分钟）→ `activate` 超时收紧到 120 s、`agent resume` 支持从失败/中断步骤恢复并跳过已完成步骤；
+6. LLM 偶发失败（超时/限流）→ `_llm_parse` 重试一次，仍失败则退回规则解析（`source: rules`）。
+
+### 下一步
+
+- C1 加连接器 J1/J2/J3 并重新出板；C2/C3 定义 `board` 布局 → 三案例全部“需求→报告→PCB”；
+- 模板库扩充（如 3 阶低通、差分放大、电压跟随+缓冲）与拓扑规则检查（ERC + 节点度数/直流回路）；
+- 录屏演示（用 Web Agent）、README 定稿、`docs/SUBMIT.md`、GitHub 推送、报名。

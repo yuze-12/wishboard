@@ -34,15 +34,17 @@ def _constraints(spec: Dict[str, Any], metrics: Dict[str, Any]) -> List[Dict[str
 
 def run_sim_case(case_id: str, cases_dir: str, runs_dir: str, spec_name: str = "spec.json",
                  analyses: Optional[List[str]] = None, netlist_text: Optional[str] = None,
-                 tag: str = "", save: bool = False, save_name: str = "metrics.json") -> Dict[str, Any]:
+                 tag: str = "", save: bool = False, save_name: str = "metrics.json",
+                 params: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
     case_dir = os.path.join(cases_dir, case_id)
-    with open(os.path.join(case_dir, "spec.json"), encoding="utf-8") as f:
+    spec_path = spec_name if os.path.isabs(spec_name) else os.path.join(case_dir, spec_name)
+    with open(spec_path, encoding="utf-8") as f:
         spec = json.load(f)
-    if spec_name != "spec.json":
-        with open(os.path.join(case_dir, spec_name), encoding="utf-8") as f:
-            spec = json.load(f)
     ir = build_ir(case_id, netlist_text) if netlist_text is not None else load_ir(case_dir, case_id)
     mapping = map_ir(ir)
+    if params:
+        from .engine import with_params
+        mapping = with_params(mapping, params)
     measures = spec.get("measures", {})
     analyses = analyses or spec.get("analyses", ["ac"])
     ts = time.strftime("%Y%m%d_%H%M%S")
@@ -70,6 +72,7 @@ def run_sim_case(case_id: str, cases_dir: str, runs_dir: str, spec_name: str = "
     result: Dict[str, Any] = {
         "case": case_id, "run_dir": run_dir, "analyses": run_info, "metrics": metrics,
         "errors": errors, "constraints": cons, "passed": passed,
+        "params": dict(params or {}),
         "netlist_source": "text" if netlist_text is not None else "cases/netlist.net",
     }
     dump_json(os.path.join(run_dir, "metrics.json"), result)

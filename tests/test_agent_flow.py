@@ -1,0 +1,187 @@
+# -*- coding: utf-8 -*-
+"""Agent pipeline tests: requirement parsing, report, charts, web server, live run (rules mode).
+
+Run:  PYTHONPATH=src python tests/test_agent_flow.py
+"""
+import importlib.util
+import json
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "src"))
+
+from lceda_sim_agent import agentflow as af  # noqa: E402
+from lceda_sim_agent import charts, report as rpt, reqspec  # noqa: E402
+
+
+class TestReqSpec(unittest.TestCase):
+    def test_rule_parse_c1(self):
+        r = reqspec.parse_requirement(
+            "用 NE5532 做一个两级同相放大电路，总增益 4 倍，±12V 供电，带宽至少 200kHz，输出 ±4V 峰值不失真", use_llm=False)
+        self.assertEqual(r["template"], "c1_ne5532_amp")
+        self.assertEqual(r["source"], "rules")
+        self.assertAlmostEqual(r["params"]["gain"], 4.0)
+        self.assertAlmostEqual(r["params"]["bw_min"], 200000.0)
+
+    def test_rule_parse_c2(self):
+        r = reqspec.parse_requirement("用 NE5532 设计一个二阶带通滤波器，中心频率 20kHz，Q=10，中心增益 1.0", use_llm=False)
+        self.assertEqual(r["template"], "c2_bpf_20k")
+        self.assertAlmostEqual(r["params"]["f0"], 20000.0)
+        self.assertAlmostEqual(r["params"]["q"], 10.0)
+
+    def test_rule_parse_c3(self):
+        r = reqspec.parse_requirement("用 NE5532 设计一个 Sallen-Key 二阶低通滤波器，截止频率约 650Hz", use_llm=False)
+        self.assertEqual(r["template"], "c3_sk_lpf_1k")
+        self.assertAlmostEqual(r["params"]["fc"], 650.0)
+
+    def test_build_spec_c2(self):
+        cases = os.path.join(ROOT, "cases")
+        b = reqspec.build_spec("c2_bpf_20k", {"f0": 25000, "q": 8, "gain": 1.0}, cases)
+        spec, opt = b["spec"], b["opt_spec"]
+        self.assertIn("f0 >= 24750 and f0 <= 25250", spec["constraints"])
+        self.assertIn("q >= 7.6 and q <= 8.4", spec["constraints"])
+        self.assertIn("abs(f0 - 25000)", opt["objective"])
+        self.assertIn("abs(q - 8)", opt["objective"])
+        self.assertIn("R5", opt["params"])
+
+    def test_build_spec_c1_and_c3(self):
+        cases = os.path.join(ROOT, "cases")
+        b1 = reqspec.build_spec("c1_ne5532_amp", {"gain": 5.0}, cases)
+        self.assertTrue(any("gain_1k >= 4.75" in c for c in b1["spec"]["constraints"]))
+        self.assertEqual(b1["spec"]["analyses"], ["ac", "tran"])
+        b3 = reqspec.build_spec("c3_sk_lpf_1k", {"fc": 1000.0}, cases)
+        self.assertIn("fc_3db >= 950 and fc_3db <= 1050", b3["spec"]["constraints"])
+
+
+class TestReportAndCharts(unittest.TestCase):
+    def test_md_to_html(self):
+        md = "# 标题\n\n| a | b |\n|---|---|\n| 1 | **2** |\n\n- x `c`\n\n![图](assets/x.png)\n"
+        h = rpt.md_to_html(md, asset_prefix="/api/asset/r1/")
+        self.assertIn("<h1>标题</h1>", h)
+        self.assertIn("<table>", h)
+        self.assertIn("<strong>2</strong>", h)
+        self.assertIn('<img alt="图" src="/api/asset/r1/assets/x.png">', h)
+        self.assertIn("<li>x <code>c</code></li>", h)
+
+    def test_bom_and_targets(self):
+        bom = rpt.parse_bom(os.path.join(ROOT, "cases", "c1_ne5532_amp", "bom.csv"))
+        self.assertEqual(len(bom), 4)
+        self.assertEqual(bom[0]["Designator"], "C1,C2")
+        items = rpt.target_items("c2_bpf_20k", {"f0": 20000, "q": 10, "gain": 1.0})
+        self.assertEqual([i["key"] for i in items], ["f0", "q", "gain_20k"])
+        self.assertTrue(rpt.row_passed(items[0], 20091.7))
+        self.assertFalse(rpt.row_passed(items[0], 19793.2))
+
+    def test_charts_from_existing_waveforms(self):
+        sim_dir = os.path.join(ROOT, "runs", "sim")
+        base = None
+        if os.path.isdir(sim_dir):
+            for n in sorted(os.listdir(sim_dir), reverse=True):
+                p = os.path.join(sim_dir, n)
+                if n.startswith("c1_ne5532_amp") and os.path.isfile(os.path.join(p, "ac.csv")):
+                    base = p
+                    break
+        if not base:
+            self.skipTest("no C1 simulation waveforms in runs/sim")
+        td = tempfile.mkdtemp(prefix="lceda_charts_")
+        try:
+            b = charts.bode_chart(os.path.join(base, "ac.csv"), os.path.join(td, "b.png"), markers=[(1000.0, "1 kHz")])
+            t = charts.tran_chart(os.path.join(base, "tran.csv"), os.path.join(td, "t.png"), window=[0.001, 0.003])
+            c = charts.compare_chart({"f0": 19793.0, "q": 9.44, "gain_20k": 0.884},
+                                     {"f0": 20091.7, "q": 9.985, "gain_20k": 0.9976},
+                                     [{"key": "f0", "label": "f0", "target": 20000, "tol": 0.01},
+                                      {"key": "q", "label": "Q", "target": 10, "tol": 0.05},
+                                      {"key": "gain_20k", "label": "gain", "target": 1.0, "tol": 0.02}],
+                                     os.path.join(td, "c.png"))
+            for p in (b, t, c):
+                self.assertTrue(os.path.getsize(p) > 5000, p)
+        finally:
+            shutil.rmtree(td, ignore_errors=True)
+
+
+class TestWebServer(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("lceda_web_server", os.path.join(ROOT, "web", "server.py"))
+        cls.mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.mod)
+        from http.server import ThreadingHTTPServer
+        cls.srv = ThreadingHTTPServer(("127.0.0.1", 8799), cls.mod.Handler)
+        cls.thread = threading.Thread(target=cls.srv.serve_forever, daemon=True)
+        cls.thread.start()
+        time.sleep(0.4)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+
+    def _get(self, path):
+        with urllib.request.urlopen("http://127.0.0.1:8799" + path, timeout=20) as r:
+            return r.status, r.read().decode("utf-8")
+
+    def test_bootstrap(self):
+        code, body = self._get("/api/bootstrap")
+        self.assertEqual(code, 200)
+        d = json.loads(body)
+        self.assertEqual([t["case"] for t in d["templates"]], ["c1_ne5532_amp", "c2_bpf_20k", "c3_sk_lpf_1k"])
+        self.assertGreaterEqual(len(d["examples"]), 3)
+        self.assertIn("llm", d)
+
+    def test_index_page(self):
+        code, body = self._get("/")
+        self.assertEqual(code, 200)
+        self.assertIn("LCEDA SIM AGENT", body)
+        self.assertIn("/static/app.js", body)
+
+    def test_static(self):
+        code, body = self._get("/static/app.js")
+        self.assertEqual(code, 200)
+        self.assertIn("startRun", body)
+        code, body = self._get("/static/style.css")
+        self.assertIn("--cyan", body)
+
+    def test_run_view_latest(self):
+        runs = af.list_agent_runs(os.path.join(ROOT, "runs"))
+        done = [r for r in runs if r["status"] in ("done", "waiting_approval")]
+        if not done:
+            self.skipTest("no finished agent runs")
+        code, body = self._get("/api/run/" + done[0]["run_id"])
+        self.assertEqual(code, 200)
+        d = json.loads(body)
+        self.assertIn(d["state"]["status"], ("done", "waiting_approval"))
+        self.assertTrue(d["report_html"])
+        self.assertTrue(any(x["label"] == "报告 Markdown" for x in d["downloads"]))
+
+
+class TestLiveAgentRules(unittest.TestCase):
+    def test_c3_rules_run(self):
+        """Rule-mode run on C3 (no optimize, no PCB): spec -> sim -> report; then reject."""
+        res = af.run_agent("用 NE5532 设计一个 Sallen-Key 二阶低通滤波器，截止频率约 650Hz，通带增益 1.0",
+                           os.path.join(ROOT, "cases"), os.path.join(ROOT, "runs"),
+                           use_llm=False, log=lambda *a, **k: None)
+        self.assertEqual(res["status"], "waiting_approval", res.get("error"))
+        self.assertEqual(res["case"], "c3_sk_lpf_1k")
+        self.assertEqual(res["source"], "rules")
+        self.assertTrue(res["base"]["passed"])
+        run_dir = res["dir"]
+        self.assertTrue(os.path.isfile(os.path.join(run_dir, "report.md")))
+        self.assertTrue(os.path.isfile(os.path.join(run_dir, "assets", "bode_base.png")))
+        self.assertTrue(os.path.isfile(os.path.join(run_dir, "assets", "compare.png")))
+        md = open(os.path.join(run_dir, "report.md"), encoding="utf-8").read()
+        for needle in ("技术指标", "电路方案", "仿真与优化", "BOM", "实物阶段注意事项"):
+            self.assertIn(needle, md)
+        rej = af.resume_agent(res["run_id"], os.path.join(ROOT, "cases"), os.path.join(ROOT, "runs"),
+                              approve=False, log=lambda *a, **k: None)
+        self.assertEqual(rej["status"], "rejected")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

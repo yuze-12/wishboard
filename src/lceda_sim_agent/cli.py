@@ -206,6 +206,69 @@ def cmd_sim(args):
                      ensure_ascii=False, indent=2))
 
 
+def _print_agent(res):
+    print(f"agent run={res.get('run_id')} status={res.get('status')} case={res.get('case')} title={res.get('title')}")
+    for sid, s in (res.get("steps") or {}).items():
+        extra = f" {s.get('seconds')}s" if s.get("seconds") else ""
+        if s.get("error"):
+            extra += f" error={s['error']}"
+        print(f"  [{sid:12s}] {s.get('status'):10s}{extra}")
+    b = res.get("base") or {}
+    a = res.get("after") or {}
+    if b:
+        print(f"  基线: {'通过' if b.get('passed') else '未通过'} | 优化后: "
+              f"{'通过' if a.get('passed') else '未通过'}" if res.get("optimized") else
+              f"  基线: {'通过' if b.get('passed') else '未通过'}")
+    if res.get("opt"):
+        print("  优化:", res["opt"].get("best_params"))
+    if res.get("report_md"):
+        print("  报告:", res["report_md"])
+    if res.get("pcb"):
+        p = res["pcb"]
+        print("  PCB:", "skipped" if p.get("skipped") else f"DRC={'通过' if p.get('drc_passed') else '未通过'} zip={p.get('fab_zip')}")
+    if res.get("status") == "waiting_approval":
+        print(f"  待确认 → 运行: agent resume {res.get('run_id')}")
+    if res.get("error"):
+        print("  error:", res["error"])
+
+
+def cmd_agent(args):
+    from . import agentflow as af
+    act = args.action
+    quiet = (lambda *a, **k: None) if args.json else print
+    if act == "run":
+        if not args.text:
+            raise SystemExit("agent run needs a requirement text")
+        res = af.run_agent(args.text, CASES_DIR, RUNS_DIR, case_hint=args.case,
+                           use_llm=not args.no_llm, log=quiet)
+        if args.auto_approve and res.get("status") == "waiting_approval":
+            res = af.resume_agent(res["run_id"], CASES_DIR, RUNS_DIR, approve=True, log=quiet)
+        if args.json:
+            return print(json.dumps(res, ensure_ascii=False, indent=2))
+        _print_agent(res)
+        return
+    if act == "status":
+        res = af.status_agent(args.text, RUNS_DIR)
+        if args.json:
+            return print(json.dumps(res, ensure_ascii=False, indent=2))
+        _print_agent(res)
+        return
+    if act == "resume":
+        res = af.resume_agent(args.text, CASES_DIR, RUNS_DIR, approve=not args.reject, log=quiet)
+        if args.json:
+            return print(json.dumps(res, ensure_ascii=False, indent=2))
+        _print_agent(res)
+        return
+    if act == "list":
+        res = {"runs": af.list_agent_runs(RUNS_DIR)}
+        if args.json:
+            return print(json.dumps(res, ensure_ascii=False, indent=2))
+        for r in res["runs"]:
+            print(f"{r['run_id']:26s} {r.get('status'):16s} {r.get('case') or '':18s} {r.get('requirement', '')}")
+        return
+    raise SystemExit(f"unknown agent action {act!r}")
+
+
 def cmd_pcb(args):
     from .pcb import pcb_build
     stages = [s.strip() for s in args.stages.split(",") if s.strip()] if args.stages else None
@@ -365,6 +428,16 @@ def main(argv=None):
     sp.add_argument("--json", action="store_true")
     sp.add_argument("--no-save", action="store_true", help="do not overwrite cases/<id>/mc.json")
     sp.set_defaults(fn=cmd_montecarlo)
+
+    sp = sub.add_parser("agent", help="requirement -> spec -> sim/optimize -> report -> approve -> write-back -> PCB")
+    sp.add_argument("action", choices=["run", "status", "resume", "list"])
+    sp.add_argument("text", nargs="?", help="requirement text (run) or run_id (status/resume)")
+    sp.add_argument("--case", default=None, help="force a template case (c1_ne5532_amp / c2_bpf_20k / c3_sk_lpf_1k)")
+    sp.add_argument("--no-llm", action="store_true", help="use rule-based requirement parsing")
+    sp.add_argument("--auto-approve", action="store_true", help="resume immediately after the report")
+    sp.add_argument("--reject", action="store_true", help="reject a waiting_approval run")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(fn=cmd_agent)
 
     sp = sub.add_parser("pcb", help="schematic -> PCB: outline, place, autoroute, DRC, Gerber/BOM/PnP export")
     sp.add_argument("case")

@@ -25,7 +25,8 @@ export PYTHONPATH=src
 - Python：`E:/python/python.exe`（numpy / scipy / PyYAML 已装）。
 - ngspice：路径在 `config.local.json`（或环境变量 `NGSPICE`）。**纯仿真/优化/容差不需要 lceda-pro。**
 - 嘉立创EDA 专业版：`E:/LCEDA-Pro/lceda-pro.exe`（4.1.140），仅 `build / inspect / search / apply / verify / flow` 需要；headless 运行、不弹窗；同一时刻只开一个 session，脚本结束即关。
-- 子命令：`doctor`、`search`、`build`、`inspect`、`ir`、`map`、`spice`、`sim`、`optimize`、`montecarlo`、`pcb`、`flow`（`list|run|status|resume`）。
+- 子命令：`doctor`、`search`、`build`、`inspect`、`ir`、`map`、`spice`、`sim`、`optimize`、`montecarlo`、`pcb`、`agent`（`run|status|resume|list`）、`flow`（`list|run|status|resume`）。
+- **Web Agent（需求 → 报告 → PCB 全链路）**：`web\start.bat` 或 `python web/server.py --open` → `http://127.0.0.1:8765`。等价 CLI：`python -m lceda_sim_agent agent run "<需求>"`（停在 `waiting_approval`）→ `agent resume <run_id>`（回写 → 复验 → PCB → 终版报告）；`--no-llm` 规则解析、`--case` 强制模板、`--auto-approve` 跳过审批。产物在 `runs/agent/<run_id>/`（`report.md`、`report.html`、`assets/*.png`、`spec.json`、`opt.json`、`verify.json`、`pcb.json`、`state.json`）。
 - 永远不要直接读写 `~/Documents/LCEDA-Pro/projects/**` 或 `.eprj3` 磁盘文件；只走 `lceda-pro` API（`lceda.py` 已封装）。
 
 ## 3. MCP 工具（`mcp_server.py`，14 个）
@@ -76,6 +77,7 @@ export PYTHONPATH=src
 | “重建 C1 工程并导出网表” | `lceda_build(case="c1_ne5532_amp", rebuild=True)` | 放置数、连线数、ERC 计数 |
 | “给 C1 画 PCB 并出 Gerber” | `sim_flow_run(flow="c1_pcb_fab")`（推荐，带仿真门禁 + 回滚）或 `pcb_build(case="c1_ne5532_amp")` | 板框尺寸、器件数、布线写回（过孔/导线）、DRC 是否通过、制造包 zip 路径 |
 | “只同步 PCB 检查布局布线” | `pcb_build(case="c1_ne5532_amp", stages="prep,place,route")` | DRC 结果与违规明细 |
+| “用户只给了一句需求，要完整报告并确认后出板” | Web UI（`web\start.bat`）或 CLI `agent run "<需求>"` → 用户确认 → `agent resume <run_id>` | 报告（指标表/图表/原理图/BOM/注意事项）+ 回写复验 + PCB/制造包 |
 
 ## 6. 汇报格式
 
@@ -89,7 +91,7 @@ export PYTHONPATH=src
 - **PCB 已支持 C1**（30×20 mm、9 器件、自动布线、DRC 0、Gerber/BOM/坐标/板图）；**C2/C3 尚未定义 `board` 布局**（`case.json` 没有 `board.positions_mil`，直接 `pcb_build` 会报错）。PCB 只做了顶层 SMD、无铺铜、无连接器（J1/J2/J3 还没加进原理图）。
 - **NE5532 是行为级模型**（GBW 10 MHz、SR 9 V/µs、Vos 0.5 mV、Rin 30 kΩ、Rout 30 Ω），不是 TI 官方 SPICE 模型。
 - **器件映射是白名单**：R/C/L、NE5532（LCSC `C7426`）、二极管、三极管；其他器件 `map` 会报 `unmapped`，需先在 `src/lceda_sim_agent/models.py` 加映射。
-- **只支持 3 个已建好的案例**；新电路需要先在嘉立创EDA 画原理图（或写 `case.json` 用 `build` 生成），再写 `spec.json` / `opt_spec.json` / `mc_spec.json`，流程 yaml 里 `case:` 是写死的，新案例要复制一份改。
+- **只支持 3 个已建好的案例**；新电路需要先在嘉立创EDA 画原理图（或写 `case.json` 用 `build` 生成），再写 `spec.json` / `opt_spec.json` / `mc_spec.json`，流程 yaml 里 `case:` 是写死的，新案例要复制一份改。Web Agent 的需求解析只在这 3 个模板里选（LLM 提炼参数 + 写方案描述/注意事项，约束表达式由模板确定性渲染），不会发明新拓扑。
 - **回写只改器件 `Value`**，不改立创料号（BOM `Supplier Part` 仍是旧料号）；仓库 `cases/<id>/project/` 是基线镜像，回写后的工程在 `~/Documents/LCEDA-Pro/projects/<工程名>/`。
 - **分析类型**：AC、TRAN；无 DC 工作点、噪声、温度扫描、FFT、参数扫描网格。优化只改无源器件值，不改拓扑。
 - **耗时**：单次仿真约 0.2–1 s；C2 优化约 40 s；MC 60 样本数十秒。长任务告知用户“正在跑”，不要卡住对话。
