@@ -426,6 +426,16 @@ python -m lceda_sim_agent agent list
 
 **验证**：`python scripts/smoke_mcp.py` → `SMOKE: PASS`（initialize `lceda-sim-agent 0.9.2`、16 工具、`sim_guide` 4 流程 / 18 配方（案例列表随本机 `cases/` 目录：3 预置 + `auto_*` 自由设计案例）、`list_cases`、`case_info`、`sim_run c1`、`flow dry-run`）；`tests/test_agent.py` 8 项 OK；插件副本用 WorkBuddy 自带 Python 3.13 实测 initialize / tools/list / `sim_guide` / `list_cases` 正常。
 
+**非 stdio 客户端（豆包等）：HTTP MCP 桥接**：
+
+```bash
+web\start_mcp_http.bat                         # 或: python scripts/mcp_http.py --port 8766
+# 健康检查: http://127.0.0.1:8766/health  → {"ok":true,"tools":16,...}
+# MCP 端点: http://127.0.0.1:8766/mcp  （Streamable HTTP；兼容 SSE-only Accept）
+```
+
+豆包桌面端：左侧「插件·技能」→「连接器」→「新建自定义连接器」→ 服务器名称 `lceda-sim-agent`、传输类型 **HTTP**、服务器 URL `http://127.0.0.1:8766/mcp`、自定义 Headers 留空 → 保存并启用开关 → 新建任务验证（如“调用 list_cases 看看有哪些电路案例”）。日志在 `runs/mcp_http.log`；若豆包要求 HTTPS 或拒绝 localhost，需要用内网穿透/HTTPS 隧道把 `127.0.0.1:8766` 映射成 `https://.../mcp`。
+
 **顺带修复**：回滚原先用 `shutil.rmtree(工程目录)` 再拷贝，在 MCP 子进程环境下会被回收站钩子拦截导致回滚失败并留下损坏工程 → 改为**原地覆盖同步**（逐文件覆盖 + 逐文件删除多余项，不整目录删除）；`_do_rollback` 捕获异常写入 `rollback_error`，流程始终保存状态。
 
 ## 已知限制（v0.9.2）
