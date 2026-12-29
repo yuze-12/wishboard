@@ -98,6 +98,24 @@
 - **LLM API Key（仅 AI 自由设计与多厂商对比需要，可不配）**：写入 `config.local.json` 的 `llm` 段（`provider` / `api_key` / `model`）或环境变量（默认 `DEEPSEEK_API_KEY`）；离线复现与 `tests/` 不需要任何 Key。多厂商模板见 `config.models.example.json`，实测说明见 `docs/MODEL_MATRIX.md`；
 - **可选增强**：豆包桌面端 / MCP 客户端连接 `mcp_server.py`（16 个立创EDA工具）；`scripts/mcp_http.py` 若检测到仓库外的 `../multism新工作室/mcp_server.py`，会额外合并 27 个 KiCad/工作室工具（缺失时只提供 16 个立创工具，属正常降级）。
 
+### 桌面版双击启动（推荐，不打开浏览器）
+
+仓库根目录的 **`WishBoard.exe`** 是独立桌面窗口启动器（内嵌 WebView2，不启动 Edge/Chrome，不弹浏览器标签页）：
+
+```powershell
+# 直接双击 WishBoard.exe，或从命令行启动：
+.\WishBoard.exe
+```
+
+- 行为：检测 `127.0.0.1:8765` 是否已有 WishBoard 后端；没有则以隐藏进程启动 `web/server.py`，等待就绪后打开「愿成板 WishBoard」桌面窗口；若后端已经运行（例如开机自启的 `web/start_services_silent.vbs`）则直接复用；关闭窗口时会停止由本次启动器拉起的后端。
+- 首次/干净启动约 3–8 秒，启动期间显示深色加载画面；失败时窗口内显示错误原因与日志路径（`runs/desktop/server.log`）。
+- 本机已在桌面创建快捷方式「愿成板 WishBoard」（指向仓库根目录的 `WishBoard.exe`）；可用 `powershell -ExecutionPolicy Bypass -File scripts\install_desktop_shortcut.ps1` 重建。
+- **注意**：`WishBoard.exe` 是桌面壳（约 34 MB），仍需要仓库目录、Python 3.10+ 及 `requirements.txt` 依赖、ngspice / 嘉立创EDA 专业版；请保留整个项目目录，不要只单独移动 exe。它已加入 `.gitignore`（体积原因不入库），发布包见 GitHub Releases。
+- 重新构建：先 `pip install -r requirements-desktop.txt`，再执行 `powershell -ExecutionPolicy Bypass -File scripts\build_desktop.ps1`（PyInstaller onefile/windowed，图标在 `web/assets/wishboard.ico`，构建后复制到仓库根目录与 `dist\WishBoard.exe`）。
+- 旧的浏览器启动方式仍保留作为备选：`web\start.bat` 或 `python web\server.py --open`。
+
+**命令行 / 开发方式**：
+
 ```bash
 cd lceda-sim-agent
 export PYTHONPATH=src            # PowerShell: $env:PYTHONPATH="src"

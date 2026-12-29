@@ -628,3 +628,9 @@ ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通
 - **4 家厂商设计层实测**：在同一版本、同一 `designflow.SYSTEM_PROMPT`、同一组 4 条自由设计需求下完成：Kimi `kimi-k3.1-pro` 3/4、DeepSeek `deepseek-v4-pro` 2/4、MiniMax `MiniMax-M4` 2/4、腾讯混元 `hy4` 1/4；合计一次仿真通过 8/16，JSON/Schema 合法 16/16；原始响应、重打分记录与 summary 归档到 `docs/a9_results/20261229/`，方法与阻塞厂商（千问、智谱、火山、百度、阶跃、LongCat）写入 `docs/MODEL_MATRIX.md`。真实 Key 仅在本地忽略文件，未提交。
 - **文档同步**：`README.md`（验收表 A9、W6 摘要、已知限制/依赖/待办）、`docs/ACCEPTANCE.md`（A9 通过并附证据）、`docs/MODEL_MATRIX.md`、`docs/REPRODUCE.md` 更新。
 - **依赖/复现说明**：新增 `docs/DEPENDENCIES.md` 与 `requirements.txt`，明确必需/可选依赖及实测版本（Python 3.10.11、JLCEDA Pro 4.1.140、numpy/scipy/matplotlib/PyYAML/requests/shapely、ngspice）、外部程序配置（`NGSPICE` / `LCEDA_CLI` / `config.local.json`）、LLM Key 配置、无 Key 离线验证命令、可选的 `../multism新工作室` 降级说明。
+
+### v0.9.3 桌面版 WishBoard.exe（2026-12-29，接手后第五轮）
+- 新增 `web/wishboard_app.py`：独立桌面启动器（pywebview + 内嵌 WebView2，不打开浏览器）；自动定位仓库与可用 Python（或 `WISHBOARD_PYTHON`），若 `127.0.0.1:8765` 未运行则隐藏启动 `web/server.py` 并等待就绪，已运行则复用；加载画面、错误页与 `runs/desktop/server.log`；关闭窗口自动停止本次拉起的后端。
+- 新增 `scripts/build_desktop.ps1`（PyInstaller onefile/windowed，图标 `web/assets/wishboard.ico`，产物 `dist/WishBoard.exe` 并复制到仓库根目录 `WishBoard.exe`，约 33.6 MB，gitignore 不入库）、`scripts/install_desktop_shortcut.ps1`（桌面快捷方式「愿成板 WishBoard」）、`requirements-desktop.txt`（仅构建需要：pywebview/PyInstaller/Pillow）。
+- 实测：`WishBoard.exe` 冷启动（先停掉全部 8765 服务）自动拉起后端 → `/api/bootstrap` HTTP 200、窗口 `愿成板 WishBoard` 正常渲染；关闭窗口后子进程与 8765 端口均释放；已有服务时复用启动也正常。桌面临捷方式已创建。
+- 文档：README「桌面版双击启动」、`docs/DEPENDENCIES.md` 第 5 节补充桌面版依赖、构建与使用说明；旧浏览器启动方式保留为备选。

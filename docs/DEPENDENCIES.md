@@ -97,6 +97,7 @@ $env:LCEDA_CLI = "E:/lceda-pro/lceda-pro.exe"
 
 ## 5. 可选组件
 
+- **桌面版（推荐双击启动）**：仓库根目录 `WishBoard.exe`（PyInstaller 打包的独立窗口启动器，约 34 MB，不入库；GitHub Releases 可下载）。它内嵌 **WebView2** 桌面窗口，不打开浏览器；需要系统已安装 Microsoft Edge WebView2 Runtime（Windows 11 一般自带，本机版本 143.0.3650.96）。桌面壳仍调用仓库里的 `web/server.py`，因此需要保留整个仓库、Python 3.10+ 与 `requirements.txt` 依赖；丢失 `WishBoard.exe` 时可用 `scripts\build_desktop.ps1` 重建（构建依赖 `requirements-desktop.txt`：`pywebview` / `pyinstaller` / `Pillow`）。桌面快捷方式可用 `scripts\install_desktop_shortcut.ps1` 创建，详见 README「桌面版双击启动」。
 - **MCP stdio**：`mcp_server.py`，16 个立创EDA工具（`sim_guide/list_cases/case_info/sim_run/sim_optimize/sim_montecarlo/sim_flow_*/lceda_*/pcb_build/pcb_project`）。
 - **MCP HTTP 桥**：`python scripts/mcp_http.py --port 8766`，仅标准库。`../multism新工作室/mcp_server.py` 存在时自动合并其 27 个 KiCad/工作室工具（共 43 个）；不存在时只提供 16 个立创EDA工具，`/mcp/kicad` 返回空列表，属正常降级。
 - **Web UI**：`web\start.bat`（或 `python web\server.py --open`），默认 `http://127.0.0.1:8765`，无额外 Python 依赖；`web\start_services_silent.vbs` 可放 `shell:startup` 同时静默启动 8765/8766。
