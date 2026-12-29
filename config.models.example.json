@@ -57,7 +57,7 @@
     {
       "vendor": "Tencent",
       "name": "hunyuan-hy4",
-      "base_url": "https://tokenhub.tencentcloudmaas.com/v1",
+      "base_url": "https://tokenhub.tencentmaas.com/v1",
       "api_key_env": "TENCENT_API_KEY",
       "model": "hy4",
       "max_tokens": 32768,
