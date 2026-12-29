@@ -580,3 +580,7 @@ ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通
 - **设计层收敛修复（回归暴露的问题）**：`_diagnose_hints` 新增输出饱和/恒零（信号链断开）/TRAN 窗口与隔直 RC/截止频率 Sallen-Key 公式（f_c=1/(2π√(R1R2C1C2))、Q 与 C1≈2C2）/gain 正幅度/vout_pp 截止频率处 -3dB 等提示；`_netlist_hints` 新增结构性检查（两脚器件两端同网络短路、引脚悬空、运放输出与 IN- 无负反馈通路、双运放第二级输入未接前级输出）；`models.map_component` 在 Manufacturer Part 为空时回退 Value 识别运放；`KNOWN_OPAMPS` 增加 OP07（C4368533 / OP07CCSA / SOIC-8）；`design_case` 默认 `max_iter` 4→5；
 - **M9 脚手架**：新增 `scripts/model_compare.py` + `config.models.example.json`（同一设计 prompt 在多个 OpenAI 兼容模型上跑 4 条需求，评分 JSON/schema/一次性 ngspice 仿真通过/耗时/token，输出 `runs/model_compare/summary.{json,md}`，支持 `--dry-run/--only`），文档补到 `docs/MODEL_MATRIX.md`；
 - 测试：新增 `test_budget_derating_and_placement_scripts`、`test_diagnose_hints`；相关 22 项单测 + `smoke_mcp` 通过；`test_pcb` 3 项实时测试（通用工程/自动配封装/footprint_map）通过。
+
+### 交接材料（2026-12-29）
+
+- 新增 `docs/handover/`：`README.md`（索引/30 秒上手）、`01_BRIEF.md`（赛题要求与项目介绍说明报告）、`02_ARCHITECTURE.md`（总架构流程图/状态机/进程拓扑/数据流/阶段契约，Mermaid 框图）、`03_MODULES.md`（11 个功能模块逐一架构框图与接口）、`04_CHAT_MEMORY.md`（本次协作结构化记忆：偏好/时间线/决策/数据/坑/遗留）、`05_DEV_GUIDE.md`（上手/测试/扩展点/红线/排障）；README 文档索引已加 handover 入口。
