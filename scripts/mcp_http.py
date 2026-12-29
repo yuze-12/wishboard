@@ -29,6 +29,52 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 
 import mcp_server  # noqa: E402
 
+# --- optional KiCad studio MCP (multism新工作室) merged into the same HTTP endpoint ---
+STUDIO_ROOT = os.path.join(os.path.dirname(ROOT), "multism新工作室")
+STUDIO_PY = os.path.join(STUDIO_ROOT, "mcp_server.py")
+studio = None
+if os.path.isfile(STUDIO_PY):
+    try:
+        os.environ.setdefault("MULTISM_STUDIO_ROOT", STUDIO_ROOT)
+        import importlib.util
+        _spec = importlib.util.spec_from_file_location("multism_mcp_server", STUDIO_PY)
+        studio = importlib.util.module_from_spec(_spec)
+        _spec.loader.exec_module(studio)
+    except Exception as _e:  # noqa: BLE001
+        studio = None
+        print(f"[mcp_http] studio MCP not loaded: {_e}", flush=True)
+
+SERVERS = {"lceda": mcp_server}
+if studio is not None:
+    SERVERS["kicad"] = studio
+TOOL_OWNER = {}
+for _srv_name, _mod in SERVERS.items():
+    for _t in getattr(_mod, "TOOLS", []):
+        _n = _t.get("name")
+        if _n and _n not in TOOL_OWNER:
+            TOOL_OWNER[_n] = _srv_name
+
+
+def _servers_for_path(path: str):
+    p = path.split("?")[0].rstrip("/")
+    if p == "/mcp/kicad":
+        return ["kicad"] if "kicad" in SERVERS else []
+    if p == "/mcp/lceda":
+        return ["lceda"]
+    return list(SERVERS.keys())
+
+
+def _tools_for(names):
+    out = []
+    seen = set()
+    for n in names:
+        for t in getattr(SERVERS[n], "TOOLS", []):
+            nm = t.get("name")
+            if nm and nm not in seen:
+                seen.add(nm)
+                out.append(t)
+    return out
+
 
 def _log(msg: str) -> None:
     line = f"[{time.strftime('%H:%M:%S')}] {msg}"
@@ -73,10 +119,15 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802
         path = self.path.split("?")[0]
         if path in ("/", "/health"):
-            return self._send(200, {"ok": True, "name": "lceda-sim-agent", "version": mcp_server.VERSION,
-                                    "transport": "streamable-http", "endpoint": "/mcp",
-                                    "tools": len(mcp_server.TOOLS)})
-        if path == "/mcp":
+            return self._send(200, {
+                "ok": True, "name": "wishboard-mcp-bridge", "version": mcp_server.VERSION,
+                "transport": "streamable-http", "endpoint": "/mcp",
+                "servers": {n: {"tools": len(getattr(m, "TOOLS", [])), "version": getattr(m, "VERSION", None) or "1.6.0"}
+                            for n, m in SERVERS.items()},
+                "tools": len(_tools_for(list(SERVERS.keys()))),
+                "endpoints": ["/mcp", "/mcp/lceda", "/mcp/kicad"],
+            })
+        if path in ("/mcp", "/mcp/", "/mcp/lceda", "/mcp/kicad"):
             # Streamable HTTP: GET is optional (server-initiated SSE). We do not push; 405 is allowed.
             return self._send(405, {"error": "SSE stream not offered; POST JSON-RPC to /mcp"})
         return self._send(404, {"error": "not found"})
@@ -86,8 +137,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802
         path = self.path.split("?")[0]
-        if path not in ("/mcp", "/"):
+        if path.rstrip("/") not in ("/mcp", "/mcp/lceda", "/mcp/kicad"):
             return self._send(404, {"error": "not found"})
+        active = _servers_for_path(path)
+        if not active:
+            return self._send(404, {"error": "server not available"})
         try:
             n = int(self.headers.get("Content-Length") or 0)
             raw = self.rfile.read(n).decode("utf-8") if n else "{}"
@@ -102,12 +156,35 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             method = m.get("method")
             params = m.get("params") or {}
-            if method == "tools/call":
-                _log(f"tools/call {params.get('name')} args={json.dumps(params.get('arguments') or {}, ensure_ascii=False)[:200]}")
-            elif method in ("initialize", "tools/list"):
-                _log(f"{method}")
             try:
-                resp = mcp_server.handle(m)
+                if method == "initialize":
+                    _log(f"initialize servers={','.join(active)}")
+                    resp = {"jsonrpc": "2.0", "id": m.get("id"), "result": {
+                        "protocolVersion": params.get("protocolVersion", "2024-11-05"),
+                        "capabilities": {"tools": {"listChanged": False}},
+                        "serverInfo": {"name": "wishboard-mcp-bridge", "version": mcp_server.VERSION},
+                        "instructions": "愿成板（WishBoard）EDA Agent + KiCad Studio MCP：lceda 工具负责立创EDA 设计/仿真/PCB/DFM，kicad/studio 工具负责 KiCad 原理图/ERC/网表/仿真/项目流程。",
+                    }}
+                elif method == "tools/list":
+                    _log(f"tools/list servers={','.join(active)}")
+                    resp = {"jsonrpc": "2.0", "id": m.get("id"), "result": {"tools": _tools_for(active)}}
+                elif method == "tools/call":
+                    name = params.get("name")
+                    owner = TOOL_OWNER.get(name)
+                    if owner not in active:
+                        raise RuntimeError(f"tool {name!r} not available on this endpoint ({','.join(active)})")
+                    _log(f"tools/call [{owner}] {name} args={json.dumps(params.get('arguments') or {}, ensure_ascii=False)[:200]}")
+                    resp = SERVERS[owner].handle(m)
+                elif method in ("notifications/initialized", "initialized"):
+                    resp = None
+                elif method == "ping":
+                    resp = {"jsonrpc": "2.0", "id": m.get("id"), "result": {}}
+                elif method in ("resources/list", "prompts/list"):
+                    key = method.split("/")[0]
+                    resp = {"jsonrpc": "2.0", "id": m.get("id"), "result": {key: []}}
+                else:
+                    resp = mcp_server.handle(m) if active == ["lceda"] else (
+                        SERVERS[active[0]].handle(m) if len(active) == 1 else mcp_server.handle(m))
             except Exception as e:  # noqa: BLE001
                 resp = {"jsonrpc": "2.0", "id": m.get("id"), "error": {"code": -32603, "message": f"{type(e).__name__}: {e}"}}
             if resp is not None:
@@ -136,8 +213,10 @@ def main() -> int:
     args = ap.parse_args()
     os.makedirs(os.path.join(ROOT, "runs"), exist_ok=True)
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
-    _log(f"lceda-sim-agent MCP HTTP listening on http://{args.host}:{args.port}/mcp (tools={len(mcp_server.TOOLS)}, version={mcp_server.VERSION})")
-    print(f"Doubao connector -> name: lceda-sim-agent | type: HTTP | url: http://{args.host}:{args.port}/mcp | headers: (empty)", flush=True)
+    total = len(_tools_for(list(SERVERS.keys())))
+    _log(f"wishboard MCP HTTP listening on http://{args.host}:{args.port}/mcp (servers={','.join(SERVERS.keys())}, tools={total}, version={mcp_server.VERSION})")
+    print(f"Doubao connector -> name: wishboard-eda | type: HTTP | url: http://{args.host}:{args.port}/mcp | headers: (empty)", flush=True)
+    print(f"  combined: /mcp ({total} tools) | lceda only: /mcp/lceda | kicad studio only: /mcp/kicad", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

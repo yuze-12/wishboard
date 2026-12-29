@@ -29,7 +29,7 @@ PYTHONPATH=src E:/python/python.exe -m lceda_sim_agent sim <case_id>
 PYTHONPATH=src E:/python/python.exe scripts/regression.py --list | --only 0,2 | --merge
 PYTHONPATH=src E:/python/python.exe scripts/model_compare.py --config config.models.example.json --dry-run
 PYTHONPATH=src E:/python/python.exe scripts/smoke_mcp.py
-E:/python/python.exe scripts/mcp_http.py --port 8766   # HTTP MCP 桥接（豆包等非 stdio 客户端；端点 /mcp，健康检查 /health）
+E:/python/python.exe scripts/mcp_http.py --port 8766   # HTTP MCP 桥接（豆包等）：/mcp 合并 43 工具（16 立创 + 27 KiCad/工作室），/mcp/lceda 或 /mcp/kicad 单独暴露；/health 检查
 ```
 
 ---

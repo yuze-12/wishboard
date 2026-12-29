@@ -426,15 +426,19 @@ python -m lceda_sim_agent agent list
 
 **验证**：`python scripts/smoke_mcp.py` → `SMOKE: PASS`（initialize `lceda-sim-agent 0.9.2`、16 工具、`sim_guide` 4 流程 / 18 配方（案例列表随本机 `cases/` 目录：3 预置 + `auto_*` 自由设计案例）、`list_cases`、`case_info`、`sim_run c1`、`flow dry-run`）；`tests/test_agent.py` 8 项 OK；插件副本用 WorkBuddy 自带 Python 3.13 实测 initialize / tools/list / `sim_guide` / `list_cases` 正常。
 
-**非 stdio 客户端（豆包等）：HTTP MCP 桥接**：
+**非 stdio 客户端（豆包等）：HTTP MCP 桥接（立创EDA + KiCad 工作室 合并）**：
 
 ```bash
 web\start_mcp_http.bat                         # 或: python scripts/mcp_http.py --port 8766
-# 健康检查: http://127.0.0.1:8766/health  → {"ok":true,"tools":16,...}
-# MCP 端点: http://127.0.0.1:8766/mcp  （Streamable HTTP；兼容 SSE-only Accept）
+# 健康检查: http://127.0.0.1:8766/health  → 16 个立创工具 + 27 个 KiCad/工作室工具 = 43 个
+# 合并端点: http://127.0.0.1:8766/mcp         （立创 EDA + KiCad/Studio 全部 43 工具）
+# 单独端点: http://127.0.0.1:8766/mcp/lceda   （仅 16 个立创工具）
+#           http://127.0.0.1:8766/mcp/kicad   （仅 27 个 KiCad/工作室工具）
 ```
 
-豆包桌面端：左侧「插件·技能」→「连接器」→「新建自定义连接器」→ 服务器名称 `lceda-sim-agent`、传输类型 **HTTP**、服务器 URL `http://127.0.0.1:8766/mcp`、自定义 Headers 留空 → 保存并启用开关 → 新建任务验证（如“调用 list_cases 看看有哪些电路案例”）。日志在 `runs/mcp_http.log`；若豆包要求 HTTPS 或拒绝 localhost，需要用内网穿透/HTTPS 隧道把 `127.0.0.1:8766` 映射成 `https://.../mcp`。
+- **立创 EDA 工具（16）**：`sim_guide/list_cases/case_info/sim_run/sim_optimize/sim_montecarlo/sim_flow_*/lceda_*/pcb_build/pcb_project`（复用 `mcp_server.py`）。
+- **KiCad / 工作室工具（27）**：来自 `multism新工作室/mcp_server.py`（`studio_doctor/studio_list/studio_run/studio_sweep/studio_optimize/studio_guide`、`kicad_info/kicad_erc/kicad_netlist/kicad_import/kicad_set/kicad_apply/kicad_export/kicad_pcb`、`kicad_mcp_status/kicad_mcp_tools/kicad_mcp_call/kicad_mcp_freerouting`、`flow_*/project_*`）；桥接脚本自动从工作区同级目录 `multism新工作室/` 加载，找不到时只暴露立创 16 工具。
+- 豆包桌面端：左侧「插件·技能」→「连接器」→「新建自定义连接器」→ 服务器名称 `wishboard-eda`（或 `lceda-sim-agent`）、传输类型 **HTTP**、服务器 URL `http://127.0.0.1:8766/mcp`（或 `/mcp/kicad` 只接 KiCad）、自定义 Headers 留空 → 保存并启用开关 → 新建任务验证（如“调用 list_cases 看看有哪些电路案例”“用 kicad_info 读一下 `projects/auto_inv_lpf_1k_draw/ne5532_inv_lpf.kicad_sch`”）。日志在 `runs/mcp_http.log`；若豆包要求 HTTPS 或拒绝 localhost，需要用内网穿透/HTTPS 隧道把 `127.0.0.1:8766` 映射成 `https://.../mcp`。
 
 **顺带修复**：回滚原先用 `shutil.rmtree(工程目录)` 再拷贝，在 MCP 子进程环境下会被回收站钩子拦截导致回滚失败并留下损坏工程 → 改为**原地覆盖同步**（逐文件覆盖 + 逐文件删除多余项，不整目录删除）；`_do_rollback` 捕获异常写入 `rollback_error`，流程始终保存状态。
 
