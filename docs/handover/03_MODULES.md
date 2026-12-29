@@ -343,6 +343,7 @@ flowchart LR
     REG["scripts/regression.py<br/>6 条语料 → CLI agent run --auto-approve --json<br/>统计 done/迭代/PCB DRC/制造包/DFM/耗时<br/>--list/--only/--merge/--no-approve"] --> CLI
     MC["scripts/model_compare.py<br/>多 OpenAI 兼容模型 × 4 需求<br/>JSON/schema/一次性 ngspice 仿真/耗时/token"] --> DF["designflow._chat_json/_sanitize/synthetic_netlist + simrun"]
     SM["scripts/smoke_mcp.py"] --> MCP
+    HTTP["scripts/mcp_http.py（Streamable HTTP 桥接 :8766/mcp）<br/>复用 mcp_server.handle，支持 JSON 与 SSE-only Accept<br/>供豆包等非 stdio 客户端配置自定义连接器"] --> MCP
     TEST["tests/test_agent_flow.py / test_agent.py / test_pcb.py / test_w1.py ..."] --> Core["核心模块"]
 ```
 

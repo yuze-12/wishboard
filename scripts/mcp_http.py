@@ -1,0 +1,149 @@
+# -*- coding: utf-8 -*-
+"""Streamable-HTTP bridge for mcp_server.py (for clients that do not support stdio, e.g. 豆包).
+
+Doubao's custom connector UI asks for: 服务器名称 / 传输类型 HTTP / 服务器 URL / 自定义 Headers.
+It speaks MCP over Streamable HTTP (POST JSON-RPC to /mcp).  This script exposes the same
+16 tools as mcp_server.py on http://127.0.0.1:8766/mcp (local only).
+
+Usage:
+  E:/python/python.exe scripts/mcp_http.py --port 8766
+  # 豆包：插件·技能 → 连接器 → 新建自定义连接器
+  #   服务器名称: lceda-sim-agent
+  #   传输类型:   HTTP
+  #   服务器 URL: http://127.0.0.1:8766/mcp
+  #   自定义 Headers: 留空
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "src"))
+
+import mcp_server  # noqa: E402
+
+
+def _log(msg: str) -> None:
+    line = f"[{time.strftime('%H:%M:%S')}] {msg}"
+    print(line, flush=True)
+    try:
+        with open(os.path.join(ROOT, "runs", "mcp_http.log"), "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "LcedaSimAgentMCP/" + mcp_server.VERSION
+
+    def log_message(self, fmt, *args):  # keep console quiet; we log summaries ourselves
+        return
+
+    def _send(self, code: int, body: bytes | str | dict = b"", ctype: str = "application/json; charset=utf-8",
+              extra: dict | None = None) -> None:
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body, ensure_ascii=False, default=str).encode("utf-8")
+        elif isinstance(body, str):
+            body = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept, Mcp-Session-Id, Authorization")
+        self.send_header("Access-Control-Allow-Methods", "POST, GET, DELETE, OPTIONS")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if body:
+            try:
+                self.wfile.write(body)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def do_OPTIONS(self):  # noqa: N802
+        self._send(204, b"")
+
+    def do_GET(self):  # noqa: N802
+        path = self.path.split("?")[0]
+        if path in ("/", "/health"):
+            return self._send(200, {"ok": True, "name": "lceda-sim-agent", "version": mcp_server.VERSION,
+                                    "transport": "streamable-http", "endpoint": "/mcp",
+                                    "tools": len(mcp_server.TOOLS)})
+        if path == "/mcp":
+            # Streamable HTTP: GET is optional (server-initiated SSE). We do not push; 405 is allowed.
+            return self._send(405, {"error": "SSE stream not offered; POST JSON-RPC to /mcp"})
+        return self._send(404, {"error": "not found"})
+
+    def do_DELETE(self):  # noqa: N802
+        return self._send(204, b"")
+
+    def do_POST(self):  # noqa: N802
+        path = self.path.split("?")[0]
+        if path not in ("/mcp", "/"):
+            return self._send(404, {"error": "not found"})
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(n).decode("utf-8") if n else "{}"
+            msg = json.loads(raw)
+        except Exception as e:  # noqa: BLE001
+            return self._send(400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"parse error: {e}"}})
+        batch = isinstance(msg, list)
+        msgs = msg if batch else [msg]
+        out = []
+        for m in msgs:
+            if not isinstance(m, dict):
+                continue
+            method = m.get("method")
+            params = m.get("params") or {}
+            if method == "tools/call":
+                _log(f"tools/call {params.get('name')} args={json.dumps(params.get('arguments') or {}, ensure_ascii=False)[:200]}")
+            elif method in ("initialize", "tools/list"):
+                _log(f"{method}")
+            try:
+                resp = mcp_server.handle(m)
+            except Exception as e:  # noqa: BLE001
+                resp = {"jsonrpc": "2.0", "id": m.get("id"), "error": {"code": -32603, "message": f"{type(e).__name__}: {e}"}}
+            if resp is not None:
+                if isinstance(resp.get("result"), dict) and method == "tools/call":
+                    resp["result"].setdefault("resultType", "complete")
+                out.append(resp)
+        if not out:
+            # notifications only (e.g. notifications/initialized) -> 202 Accepted
+            return self._send(202, b"")
+        extra = {}
+        if any(isinstance(m, dict) and m.get("method") == "initialize" for m in msgs):
+            extra["Mcp-Session-Id"] = uuid.uuid4().hex
+        body = out if batch else out[0]
+        accept = (self.headers.get("Accept") or "").lower()
+        if "text/event-stream" in accept and "application/json" not in accept:
+            # legacy/SSE-only client: wrap the JSON-RPC response as a single SSE message
+            data = "event: message\ndata: " + json.dumps(body, ensure_ascii=False, default=str) + "\n\n"
+            return self._send(200, data, ctype="text/event-stream; charset=utf-8", extra=extra)
+        return self._send(200, body, extra=extra)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Streamable-HTTP MCP bridge for 豆包 / other HTTP MCP clients")
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8766)
+    args = ap.parse_args()
+    os.makedirs(os.path.join(ROOT, "runs"), exist_ok=True)
+    srv = ThreadingHTTPServer((args.host, args.port), Handler)
+    _log(f"lceda-sim-agent MCP HTTP listening on http://{args.host}:{args.port}/mcp (tools={len(mcp_server.TOOLS)}, version={mcp_server.VERSION})")
+    print(f"Doubao connector -> name: lceda-sim-agent | type: HTTP | url: http://{args.host}:{args.port}/mcp | headers: (empty)", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
