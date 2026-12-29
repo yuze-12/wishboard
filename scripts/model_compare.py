@@ -28,10 +28,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -55,18 +58,51 @@ CORPUS: List[Dict[str, str]] = [
 ]
 
 
-def _chat(base_url: str, api_key: str, model: str, messages: List[Dict[str, str]], max_tokens: int,
-          timeout: int = 180) -> Dict[str, Any]:
-    payload: Dict[str, Any] = {"model": model, "messages": messages, "temperature": 0.2,
-                               "max_tokens": max_tokens, "response_format": {"type": "json_object"}}
+def _chat_once(url: str, api_key: str, payload: Dict[str, Any], timeout: int) -> Dict[str, Any]:
     req = urllib.request.Request(
-        base_url.rstrip("/") + "/chat/completions",
+        url,
         data=json.dumps(payload).encode("utf-8"),
         headers={"Authorization": "Bearer " + api_key, "Content-Type": "application/json"},
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
+
+
+def _chat(base_url: str, api_key: str, model: str, messages: List[Dict[str, str]], max_tokens: int,
+          timeout: int = 180) -> Dict[str, Any]:
+    url = base_url.rstrip("/") + "/chat/completions"
+    payload: Dict[str, Any] = {"model": model, "messages": messages, "temperature": 0.2,
+                               "max_tokens": max_tokens, "response_format": {"type": "json_object"}}
+    # 兼容性兜底：部分 OpenAI 兼容端点不支持 response_format=json_object（报 400/422）。
+    # 遇到这类错误时去掉 response_format 再试一次；网络/限流错误最多重试 2 次。
+    for attempt in range(3):
+        try:
+            return _chat_once(url, api_key, payload, timeout)
+        except urllib.error.HTTPError as e:
+            body = ""
+            try:
+                body = e.read().decode("utf-8", "replace")
+            except Exception:  # noqa: BLE001
+                pass
+            low = body.lower()
+            if e.code in (400, 404, 422) and "response_format" in payload and (
+                    "response_format" in low or "json_object" in low or "json object" in low):
+                payload.pop("response_format", None)
+                continue
+            if e.code in (400, 422) and payload.get("max_tokens", 0) > 4096 and "max_tokens" in low:
+                payload["max_tokens"] = max(4096, int(payload["max_tokens"]) // 2)
+                continue
+            if e.code in (429, 500, 502, 503, 504) and attempt < 2:
+                time.sleep(3 * (attempt + 1))
+                continue
+            raise RuntimeError(f"HTTP {e.code}: {body[:400]}") from None
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            if attempt < 2:
+                time.sleep(3 * (attempt + 1))
+                continue
+            raise RuntimeError(f"{type(e).__name__}: {e}") from None
+    raise RuntimeError("chat: retries exhausted")
 
 
 def eval_one(mcfg: Dict[str, Any], item: Dict[str, str]) -> Dict[str, Any]:
@@ -76,7 +112,8 @@ def eval_one(mcfg: Dict[str, Any], item: Dict[str, str]) -> Dict[str, Any]:
         key = os.environ.get(str(mcfg["api_key_env"]), "")
     if not key:
         key = str(mcfg.get("api_key") or "")
-    rec: Dict[str, Any] = {"model": name, "id": item["id"], "tag": item["tag"]}
+    vendor = str(mcfg.get("vendor") or name)
+    rec: Dict[str, Any] = {"vendor": vendor, "model": name, "id": item["id"], "tag": item["tag"]}
     if not key:
         rec["error"] = f"missing API key (env {mcfg.get('api_key_env')})"
         return rec
@@ -90,8 +127,13 @@ def eval_one(mcfg: Dict[str, Any], item: Dict[str, str]) -> Dict[str, Any]:
         usage = resp.get("usage") or {}
         rec["prompt_tokens"] = usage.get("prompt_tokens")
         rec["completion_tokens"] = usage.get("completion_tokens")
-        msg = ((resp.get("choices") or [{}])[0].get("message") or {})
+        choice = (resp.get("choices") or [{}])[0]
+        msg = (choice.get("message") or {})
         content = msg.get("content") or ""
+        rec["finish_reason"] = choice.get("finish_reason")
+        rec["usage"] = usage
+        rec["_raw"] = {"content": content, "reasoning_content": msg.get("reasoning_content") or "",
+                       "finish_reason": rec["finish_reason"], "usage": usage}
         obj = designflow._extract_json(content)
         rec["json_ok"] = isinstance(obj, dict)
         if not isinstance(obj, dict):
@@ -146,7 +188,8 @@ def eval_one(mcfg: Dict[str, Any], item: Dict[str, str]) -> Dict[str, Any]:
 def summarize(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     models: Dict[str, Dict[str, Any]] = {}
     for r in rows:
-        m = models.setdefault(r["model"], {"model": r["model"], "n": 0, "json_ok": 0, "schema_ok": 0,
+        m = models.setdefault(r["model"], {"vendor": r.get("vendor") or r["model"], "model": r["model"],
+                                           "n": 0, "json_ok": 0, "schema_ok": 0,
                                            "sim_ok": 0, "seconds_total": 0.0, "prompt_tokens": 0,
                                            "completion_tokens": 0, "errors": 0})
         m["n"] += 1
@@ -163,25 +206,31 @@ def summarize(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         m["json_ok_rate"] = round(m["json_ok"] / n, 3)
         m["schema_ok_rate"] = round(m["schema_ok"] / n, 3)
         m["sim_ok_rate"] = round(m["sim_ok"] / n, 3)
+        m["pass"] = m["sim_ok"]
         m["avg_seconds"] = round(m["seconds_total"] / n, 1)
         out.append(m)
-    out.sort(key=lambda x: (-x["sim_ok_rate"], x["avg_seconds"]))
-    return {"generated": time.strftime("%Y-%m-%d %H:%M:%S"), "n_cases": len(CORPUS), "models": out, "rows": rows}
+    out.sort(key=lambda x: (-x["pass"], -x["json_ok"], -x["schema_ok"], x["avg_seconds"]))
+    return {"generated": time.strftime("%Y-%m-%d %H:%M:%S"), "n_cases": len(CORPUS),
+            "vendors": len(out),
+            "total_pass": sum(m["pass"] for m in out),
+            "models": out, "rows": rows}
 
 
 def to_markdown(sm: Dict[str, Any]) -> str:
+    n = sm["n_cases"]
     lines = [
         "# 多模型设计能力对比（M9）",
         "",
-        f"> 生成时间：{sm['generated']} ｜ 需求数 {sm['n_cases']} ｜ 单轮设计（无重试）+ ngspice 合成网表验证，不含 LCEDA 建图",
+        f"> 生成时间：{sm['generated']} ｜ 厂商/模型 {sm.get('vendors', len(sm.get('models') or []))} 个 ｜ 需求 {n} 条 ｜ "
+        f"通过总数（一次仿真通过） **{sm.get('total_pass', 0)}/{n * max(1, sm.get('vendors', 1))}**",
+        "> 单轮设计（无重试）+ ngspice 合成网表验证，不含 LCEDA 建图；通过 = JSON 合法 + schema 合法 + 约束一次全过",
         "",
-        "| 模型 | 用例 | JSON 合法 | Schema 合法 | 一次仿真通过 | 平均耗时(s) | 输入 tokens | 输出 tokens |",
-        "|---|---|---|---|---|---|---|---|",
+        "| 排名 | 厂商 | 模型 | 一次仿真通过（得分） | JSON 合法 | Schema 合法 | 平均耗时(s) | 输入 tokens | 输出 tokens |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
-    for m in sm.get("models") or []:
-        lines.append(f"| {m['model']} | {m['n']} | {m['json_ok']}/{m['n']} ({m['json_ok_rate']:.0%}) | "
-                     f"{m['schema_ok']}/{m['n']} ({m['schema_ok_rate']:.0%}) | "
-                     f"{m['sim_ok']}/{m['n']} ({m['sim_ok_rate']:.0%}) | {m['avg_seconds']} | "
+    for i, m in enumerate(sm.get("models") or [], 1):
+        lines.append(f"| {i} | {m.get('vendor', '')} | `{m['model']}` | {m['sim_ok']}/{m['n']} | "
+                     f"{m['json_ok']}/{m['n']} | {m['schema_ok']}/{m['n']} | {m['avg_seconds']} | "
                      f"{m['prompt_tokens']} | {m['completion_tokens']} |")
     lines.append("")
     return "\n".join(lines)
@@ -192,6 +241,7 @@ def main() -> int:
     ap.add_argument("--config", default=os.path.join(ROOT, "config.models.json"))
     ap.add_argument("--dry-run", action="store_true", help="list models/corpus without calling APIs")
     ap.add_argument("--only", default=None, help="comma separated model names")
+    ap.add_argument("--workers", type=int, default=1, help="parallel models (default 1 = sequential)")
     args = ap.parse_args()
     if not os.path.isfile(args.config):
         print(f"config not found: {args.config}")
@@ -204,19 +254,47 @@ def main() -> int:
         want = {x.strip() for x in args.only.split(",") if x.strip()}
         models = [m for m in models if (m.get("name") or m.get("model")) in want]
     if args.dry_run:
-        print("models:", [m.get("name") or m.get("model") for m in models])
+        for m in models:
+            key = ""
+            if m.get("api_key_env"):
+                key = os.environ.get(str(m["api_key_env"]), "")
+            key = key or str(m.get("api_key") or "")
+            print(f"  {m.get('vendor', '-'):10s} {m.get('name') or m.get('model'):24s} "
+                  f"model={m.get('model'):32s} key={'OK' if key else 'MISSING(' + str(m.get('api_key_env')) + ')'}")
         for it in CORPUS:
             print(f"  [{it['id']}] {it['requirement']}")
         return 0
     os.makedirs(OUT_DIR, exist_ok=True)
-    rows: List[Dict[str, Any]] = []
-    for mcfg in models:
+    raw_dir = os.path.join(OUT_DIR, "raw")
+
+    def run_model(mcfg: Dict[str, Any]) -> List[Dict[str, Any]]:
+        name = str(mcfg.get("name") or mcfg.get("model") or "model")
+        safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", name)
+        rows_m: List[Dict[str, Any]] = []
         for it in CORPUS:
-            print(f"[{mcfg.get('name') or mcfg.get('model')}] {it['id']} ...", flush=True)
+            print(f"[{name}] {it['id']} ...", flush=True)
             rec = eval_one(mcfg, it)
+            raw = rec.pop("_raw", None)
+            if raw is not None:
+                d = os.path.join(raw_dir, safe)
+                os.makedirs(d, exist_ok=True)
+                raw["content"] = raw.get("content") or ""
+                with open(os.path.join(d, f"{it['id']}.json"), "w", encoding="utf-8") as f:
+                    json.dump(raw, f, ensure_ascii=False, indent=2)
+                rec["raw_path"] = os.path.join("raw", safe, f"{it['id']}.json")
             print(f"    json={rec.get('json_ok')} schema={rec.get('schema_ok')} sim={rec.get('sim_ok')} "
                   f"{rec.get('seconds_total')}s {rec.get('error') or ''}", flush=True)
-            rows.append(rec)
+            rows_m.append(rec)
+        return rows_m
+
+    rows: List[Dict[str, Any]] = []
+    if args.workers and args.workers > 1:
+        with ThreadPoolExecutor(max_workers=args.workers) as ex:
+            for part in ex.map(run_model, models):
+                rows.extend(part)
+    else:
+        for mcfg in models:
+            rows.extend(run_model(mcfg))
     sm = summarize(rows)
     with open(os.path.join(OUT_DIR, "summary.json"), "w", encoding="utf-8") as f:
         json.dump(sm, f, ensure_ascii=False, indent=2)

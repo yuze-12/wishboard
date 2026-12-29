@@ -1,25 +1,94 @@
 {
   "models": [
     {
-      "name": "deepseek-chat",
+      "vendor": "DeepSeek",
+      "name": "deepseek-v4-pro",
       "base_url": "https://api.deepseek.com",
       "api_key_env": "DEEPSEEK_API_KEY",
-      "model": "deepseek-chat",
-      "max_tokens": 6000
+      "model": "deepseek-v4-pro",
+      "max_tokens": 32768,
+      "timeout": 300
     },
     {
-      "name": "deepseek-reasoner",
-      "base_url": "https://api.deepseek.com",
-      "api_key_env": "DEEPSEEK_API_KEY",
-      "model": "deepseek-reasoner",
-      "max_tokens": 6000
+      "vendor": "Qwen",
+      "name": "qwen4-max",
+      "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "api_key_env": "DASHSCOPE_API_KEY",
+      "model": "qwen4-max",
+      "max_tokens": 32768,
+      "timeout": 300
     },
     {
-      "name": "openai-compatible-model",
-      "base_url": "https://your-provider.example.com/v1",
-      "api_key_env": "OTHER_LLM_API_KEY",
-      "model": "your-model-name",
-      "max_tokens": 6000
+      "vendor": "Zhipu",
+      "name": "glm-5.4",
+      "base_url": "https://open.bigmodel.cn/api/paas/v4",
+      "api_key_env": "ZHIPU_API_KEY",
+      "model": "glm-5.4",
+      "max_tokens": 32768,
+      "timeout": 300
+    },
+    {
+      "vendor": "Moonshot",
+      "name": "kimi-k3.1-pro",
+      "base_url": "https://api.moonshot.cn/v1",
+      "api_key_env": "MOONSHOT_API_KEY",
+      "model": "kimi-k3.1-pro",
+      "max_tokens": 32768,
+      "timeout": 300
+    },
+    {
+      "vendor": "ByteDance",
+      "name": "doubao-seed-2-2-turbo",
+      "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+      "api_key_env": "ARK_API_KEY",
+      "model": "doubao-seed-2-2-turbo-261215",
+      "max_tokens": 32768,
+      "timeout": 300
+    },
+    {
+      "vendor": "MiniMax",
+      "name": "minimax-m4",
+      "base_url": "https://api.minimax.io/v1",
+      "api_key_env": "MINIMAX_API_KEY",
+      "model": "MiniMax-M4",
+      "max_tokens": 32768,
+      "timeout": 300
+    },
+    {
+      "vendor": "Tencent",
+      "name": "hunyuan-hy4",
+      "base_url": "https://tokenhub.tencentcloudmaas.com/v1",
+      "api_key_env": "TENCENT_API_KEY",
+      "model": "hy4",
+      "max_tokens": 32768,
+      "timeout": 300
+    },
+    {
+      "vendor": "Baidu",
+      "name": "ernie-5.1",
+      "base_url": "https://qianfan.baidubce.com/v2",
+      "api_key_env": "QIANFAN_API_KEY",
+      "model": "ernie-5.1",
+      "max_tokens": 32768,
+      "timeout": 300
+    },
+    {
+      "vendor": "StepFun",
+      "name": "step-5",
+      "base_url": "https://api.stepfun.com/v1",
+      "api_key_env": "STEPFUN_API_KEY",
+      "model": "step-5",
+      "max_tokens": 32768,
+      "timeout": 300
+    },
+    {
+      "vendor": "Meituan",
+      "name": "longcat-2.5",
+      "base_url": "https://api.longcat.chat/openai/v1",
+      "api_key_env": "LONGCAT_API_KEY",
+      "model": "LongCat-2.5",
+      "max_tokens": 32768,
+      "timeout": 300
     }
   ]
 }
