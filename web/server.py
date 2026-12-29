@@ -8,7 +8,9 @@ then open http://127.0.0.1:8765
 API:
     GET  /                      -> web/index.html
     GET  /api/bootstrap         -> templates, LLM availability, examples, recent runs
-    POST /api/run               -> {requirement, case?} start a run (background thread)
+    POST /api/clarify           -> {requirement} or {clarify_id, feedback} clarify vague requirement into a concrete spec
+    GET  /api/clarify/<id>      -> saved clarification session
+    POST /api/run               -> {requirement, case?, clarify_id?} start a run (background thread)
     GET  /api/run/<run_id>      -> state + rendered report HTML + downloads
     POST /api/approve           -> {run_id, approve} confirm the report -> write-back/verify/PCB
     GET  /api/asset/<run_id>/<path>  -> files under runs/agent/<run_id>/ (charts, schematic, pcb png)
@@ -36,6 +38,7 @@ from lceda_sim_agent import template_cache  # noqa: E402
 from lceda_sim_agent import pcb as pcbmod  # noqa: E402
 from lceda_sim_agent import report as rpt  # noqa: E402
 from lceda_sim_agent import reqspec  # noqa: E402
+from lceda_sim_agent import reqlab  # noqa: E402
 
 CASES_DIR = os.path.join(ROOT, "cases")
 RUNS_DIR = os.path.join(ROOT, "runs")
@@ -225,6 +228,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._file(fp)
             if path == "/api/bootstrap":
                 return self._send(200, bootstrap())
+            if path.startswith("/api/clarify/"):
+                cid = path.split("/")[-1]
+                try:
+                    return self._send(200, reqlab.load_session(cid, RUNS_DIR))
+                except FileNotFoundError:
+                    return self._send(404, {"error": "clarify session not found"})
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
             if path == "/api/runs":
                 return self._send(200, {"runs": af.list_agent_runs(RUNS_DIR, 20)})
             if path.startswith("/api/run/"):
@@ -268,10 +279,28 @@ class Handler(BaseHTTPRequestHandler):
         path = u.path
         body = self._body()
         try:
+            if path == "/api/clarify":
+                req = (body.get("requirement") or "").strip()
+                cid = (body.get("clarify_id") or "").strip() or None
+                feedback = body.get("feedback") or ""
+                if not cid and not req:
+                    return self._send(400, {"error": "requirement is empty"})
+                try:
+                    sess = reqlab.start_or_revise(req, feedback=feedback, clarify_id=cid, runs_dir=RUNS_DIR)
+                    return self._send(200, sess)
+                except FileNotFoundError:
+                    return self._send(404, {"error": "clarify session not found"})
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
+                except Exception as e:  # noqa: BLE001
+                    return self._send(502, {"error": f"{type(e).__name__}: {e}"})
             if path == "/api/run":
                 text = (body.get("requirement") or "").strip()
                 if not text:
                     return self._send(400, {"error": "requirement is empty"})
+                clarify_id = (body.get("clarify_id") or "").strip() or None
+                if clarify_id:
+                    reqlab.mark_accepted(clarify_id, text, RUNS_DIR)
                 case_hint = body.get("case") or None
                 design_mode = body.get("design") or "auto"
                 if body.get("force_design") or case_hint == "__design__":
