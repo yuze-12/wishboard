@@ -201,6 +201,16 @@ def render(info: Dict[str, Any]) -> str:
             L += ["", f"> {info['bom_note']}"]
         L.append("")
 
+    # 5b. M7 cost estimate (only when a free-form design stage produced one)
+    est = info.get("estimate") or {}
+    if est.get("bom_cost_rmb") is not None:
+        s = (f"> 成本估算：BOM 约 **{float(est.get('bom_cost_rmb') or 0):.2f} 元**"
+             f"（{est.get('bom_cost_note') or '估算'}）；器件面积约 {est.get('area_mm2', '?')} mm²")
+        if est.get("max_resistor_power_w"):
+            s += (f"；电阻最坏功耗约 {float(est['max_resistor_power_w']) * 1000:.0f} mW"
+                  f"（{est.get('max_resistor_power_ref') or '?'}，已按 50% 降额核对）")
+        L += [s, ""]
+
     # 6. cautions
     cautions = info.get("cautions") or []
     if cautions:
@@ -223,7 +233,25 @@ def render(info: Dict[str, Any]) -> str:
               f"- 板框：{float(pcb.get('board', {}).get('width_mm') or 0):.1f} × {float(pcb.get('board', {}).get('height_mm') or 0):.1f} mm；器件 {pcb.get('components')} 个",
               f"- 自动布线：{pcb.get('autoroute')}，{pcb.get('route_ms')} ms，{pcb.get('writeback')}",
               f"- DRC：{'通过' if pcb.get('drc_passed') else '未通过'}（违规 {pcb.get('drc_total')}）",
-              f"- 制造包：`{pcb.get('fab_zip') or ''}`"]
+              ]
+        if pcb.get("power_nets"):
+            obs = pcb.get("power_widths") or {}
+            obs_txt = "、".join(f"{k} {float(v):g} mil" for k, v in obs.items()) or "（未统计）"
+            L.append(f"- 电源网络加粗：{'、'.join(pcb['power_nets'])} 目标 {pcb.get('power_width_mil')} mil"
+                     f"（实测线宽：{obs_txt}）")
+        pour = pcb.get("pour")
+        if pour:
+            st = pour.get("stats") or {}
+            if pour.get("skipped"):
+                L.append(f"- 铺铜：跳过（{pour.get('reason', '')}）")
+            elif pour.get("error"):
+                L.append(f"- 铺铜：失败（{pour.get('error')}）")
+            else:
+                L.append(f"- 铺铜：GND 铺铜 {st.get('pour_area_mm2', 0)} mm²（覆盖率 {float(st.get('coverage') or 0) * 100:.0f}%），"
+                         f"缝合过孔 {len(pour.get('created_vias') or [])} 个，"
+                         f"DRC {'通过' if pour.get('drc_passed') else '未通过'}"
+                         + ("（已回滚）" if pour.get("rolled_back") else ""))
+        L += [f"- 制造包：`{pcb.get('fab_zip') or ''}`"]
         man = pcb.get("fab_manifest") or []
         if man:
             L += ["", "| 文件 | 说明 | 大小 |", "|---|---|---|"]

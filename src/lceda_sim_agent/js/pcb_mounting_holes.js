@@ -58,7 +58,8 @@ const existingNpth = (pads || []).filter(p => {
   const h = p.getState_Hole ? p.getState_Hole() : null;
   return h && !(p.getState_Net && p.getState_Net());
 });
-if (existingNpth.length >= 2) { out.skipped.push('mounting holes already present (' + existingNpth.length + ')'); return out; }
+const budget = Math.max(0, maxHoles - existingNpth.length);   // existing holes count toward max_holes
+if (budget <= 0) { out.skipped.push('mounting holes already present (' + existingNpth.length + ')'); return out; }
 const vias = await eda.pcb_PrimitiveVia.getAll();
 const lines = await eda.pcb_PrimitiveLine.getAll();
 const obstacles = [];
@@ -79,9 +80,8 @@ for (const l of (lines || [])) {
   const x2 = Number(l.getState_EndX()), y2 = Number(l.getState_EndY());
   obstacles.push({ kind: 'line', x: (x1 + x2) / 2, y: (y1 + y2) / 2, hw: Math.abs(x2 - x1) / 2 + w, hh: Math.abs(y2 - y1) / 2 + w });
 }
-const radius = holeMil / 2;
-const need = radius + clearMil;
-const free = (cx, cy) => {
+const created = [];
+const freeAt = (cx, cy, need) => {
   // inside board with edge clearance
   if (cx - need < minX || cx + need > maxX || cy - need < minY || cy + need > maxY) return false;
   for (const o of obstacles) {
@@ -89,27 +89,61 @@ const free = (cx, cy) => {
     const dy = Math.max(Math.abs(cy - o.y) - o.hh, 0);
     if (Math.hypot(dx, dy) < need) return false;
   }
+  for (const c of created) {
+    if (Math.hypot(cx - c.x, cy - c.y) < (need + c.need)) return false; // keep holes apart
+  }
   return true;
 };
 
-const inset = Math.max(insetMil, radius + 10);
-const corners = [
-  ['bl', minX + inset, minY + inset], ['br', maxX - inset, minY + inset],
-  ['tl', minX + inset, maxY - inset], ['tr', maxX - inset, maxY - inset],
-];
-const outer = holeMil + 8;
-const created = [];
-for (const [name, x, y] of corners) {
-  if (created.length >= maxHoles) break;
-  if (!free(x, y)) { out.skipped.push(name + ': occupied'); continue; }
-  try {
-    const p = await eda.pcb_PrimitivePad.create(12, '', x, y, 0, ['ELLIPSE', outer, outer], '', ['ROUND', holeMil], 0, 0, 0, false, 0);
-    if (p) created.push({ corner: name, x: x, y: y, id: p.getState_PrimitiveId ? p.getState_PrimitiveId() : null });
-  } catch (e) {
-    out.skipped.push(name + ': ' + String((e && e.message) || e));
+// M4 avoidance: when a corner is occupied, shrink the inset / slide the hole along the two
+// adjacent edges (up to 30% of the edge) and finally shrink the hole (3.0 -> 2.5 -> 2.2 mm).
+const sizesMm = [holeMm];
+for (const alt of [2.5, 2.2]) {
+  if (alt < holeMm - 0.01 && alt >= 2.0) sizesMm.push(alt);
+}
+const doneCorners = new Set();
+const failReason = {};
+for (const sz of sizesMm) {
+  if (created.length >= budget) break;
+  const hm = sz * MIL;
+  const need = hm / 2 + clearMil;
+  const ins0 = Math.max(insetMil, hm / 2 + 10);
+  const insets = Array.from(new Set([ins0, Math.max(need + 2, (ins0 + need) / 2), need + 2])).sort((a, b) => b - a);
+  const step = Math.max(hm * 0.75, 30);
+  for (const [name, sx, sy] of [['bl', 1, 1], ['br', -1, 1], ['tl', 1, -1], ['tr', -1, -1]]) {
+    if (created.length >= budget) break;
+    if (doneCorners.has(name)) continue;
+    const bx = sx > 0 ? minX : maxX, by = sy > 0 ? minY : maxY;
+    const cands = [];
+    for (const ins of insets) cands.push([bx + sx * ins, by + sy * ins, 0]);
+    // slide along the horizontal edge (x) then the vertical edge (y)
+    const ins = insets[0];
+    const maxSl = Math.floor(Math.min(0.30 * W, 0.30 * H) / step);
+    for (let k = 1; k <= maxSl; k++) cands.push([bx + sx * (ins + k * step), by + sy * ins, 1]);
+    for (let k = 1; k <= maxSl; k++) cands.push([bx + sx * ins, by + sy * (ins + k * step), 2]);
+    let placed = null;
+    for (const [x, y, slid] of cands) {
+      if (freeAt(x, y, need)) { placed = { x: x, y: y, slid: slid }; break; }
+    }
+    if (!placed) { failReason[name] = 'occupied'; continue; }
+    try {
+      const outer = hm + 8;
+      const p = await eda.pcb_PrimitivePad.create(12, '', placed.x, placed.y, 0, ['ELLIPSE', outer, outer], '', ['ROUND', hm], 0, 0, 0, false, 0);
+      if (p) {
+        created.push({ corner: name, x: placed.x, y: placed.y, hole_mm: sz, need: need,
+          slid: placed.slid === 1 ? 'along-x' : (placed.slid === 2 ? 'along-y' : 'corner'),
+          id: p.getState_PrimitiveId ? p.getState_PrimitiveId() : null });
+        doneCorners.add(name);
+      }
+    } catch (e) {
+      failReason[name] = String((e && e.message) || e);
+    }
   }
 }
-if (!created.length) { out.skipped.push('no free corner for mounting hole'); return out; }
+for (const name of ['bl', 'br', 'tl', 'tr']) {
+  if (!doneCorners.has(name)) out.skipped.push(name + ': ' + (failReason[name] || 'occupied'));
+}
+if (!created.length) { out.skipped.push('no free spot for mounting hole (corner/slide/shrink all failed)'); return out; }
 await eda.pcb_Document.save();
 await new Promise(r => eda.sys_Timer.setTimeoutTimer('wmh', 600, r));
 let drcOk = null;
@@ -126,5 +160,6 @@ if (drcOk === false) {
   out.created = [];
   return out;
 }
+for (const c of created) delete c.need;
 out.created = created;
 return out;

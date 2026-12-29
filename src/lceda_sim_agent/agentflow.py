@@ -216,6 +216,7 @@ def _build_report(run_dir: str, state: Dict[str, Any], cases_dir: str) -> Dict[s
         "verify": state.get("verify"),
         "pcb": state.get("pcb"),
         "dfm": state.get("dfm"),
+        "estimate": (state.get("design") or {}).get("estimate") or {},
     }
     md = rpt.render(info)
     dump_json(os.path.join(run_dir, "report_info.json"), info)
@@ -643,23 +644,44 @@ def resume_agent(run_id: str, cases_dir: str, runs_dir: str, approve: bool = Tru
                 out_dir = os.path.join(runs_dir, "pcb", f"{state['run_id']}_pcb")
                 layout_path = os.path.join(cases_dir, state["case"], "layout.json")
                 locked = None
+                locked_from = None
                 if os.path.isfile(layout_path):
                     try:
                         with open(layout_path, encoding="utf-8") as f:
                             lj = json.load(f)
                         locked = lj.get("positions") or None
+                        locked_from = "case" if locked else None
+                    except Exception:  # noqa: BLE001
+                        locked = None
+                if not locked and state.get("template_used"):
+                    # M4: a template can carry the validated layout of its accepted run ->
+                    # reuse it as locked positions for the refs still present in this design
+                    try:
+                        from . import template_cache as tc
+                        tpl = tc.get_by_id(state["template_used"]) or {}
+                        tpos = (tpl.get("layout") or {}).get("positions") or {}
+                        refs = {p.get("ref") for p in ((state.get("design") or {}).get("parts") or []) if p.get("ref")}
+                        if tpos and refs:
+                            locked = {k: v for k, v in tpos.items() if k in refs} or None
+                            if locked:
+                                locked_from = "template"
                     except Exception:  # noqa: BLE001
                         locked = None
                 gres = pcbmod.pcb_from_project(ap.eprj_path(case), out_dir=out_dir, log=lambda *a, **k: None,
                                                locked_positions=locked)
                 if gres.get("passed") and (gres.get("inspect") or {}).get("components"):
                     try:
+                        positions = {c["ref"]: {"x": c["x"], "y": c["y"], "rotation": c["rotation"],
+                                                "layer": c["layer"]}
+                                     for c in gres["inspect"]["components"] if c.get("ref")}
                         dump_json(layout_path, {
-                            "case": state["case"], "board": gres.get("board"),
-                            "positions": {c["ref"]: {"x": c["x"], "y": c["y"], "rotation": c["rotation"],
-                                                      "layer": c["layer"]}
-                                          for c in gres["inspect"]["components"] if c.get("ref")},
+                            "case": state["case"], "board": gres.get("board"), "positions": positions,
                         })
+                        try:
+                            from . import template_cache as tc
+                            tc.update_layout(state["case"], positions, gres.get("board"))
+                        except Exception:  # noqa: BLE001
+                            pass
                     except Exception as e:  # noqa: BLE001
                         _event(run_dir, {"type": "log", "step": "pcb", "message": f"layout save skipped: {e}"})
                 png_src = os.path.join(out_dir, "pcb.png")
@@ -683,7 +705,11 @@ def resume_agent(run_id: str, cases_dir: str, runs_dir: str, approve: bool = Tru
                        "attempts": (gres.get("stages") or {}).get("attempts"),
                        "layout_rules": (auto.get("layout_rules") or {}),
                        "mounting_holes": (gres.get("stages") or {}).get("mounting_holes"),
-                       "layout_locked": bool(locked),
+                       "pour": (gres.get("stages") or {}).get("pour"),
+                       "power_nets": route.get("power_nets") or [],
+                       "power_width_mil": route.get("power_width_mil"),
+                       "power_widths": route.get("power_widths") or {},
+                       "layout_locked": bool(locked), "layout_locked_from": locked_from,
                        "footprint": {"assigned": fp.get("assigned") or [], "kept": fp.get("kept"),
                                      "unresolved": fp.get("unresolved") or [], "failed": fp.get("failed") or [],
                                      "error": fp.get("error")}}

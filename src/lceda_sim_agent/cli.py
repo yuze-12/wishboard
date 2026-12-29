@@ -296,12 +296,14 @@ def cmd_pcb_project(args):
                            mounting_holes=(not getattr(args, "no_mounting_holes", False)),
                            mounting_hole_mm=getattr(args, "mounting_hole_mm", 3.0),
                            mounting_inset_mm=getattr(args, "mounting_inset_mm", 2.5),
+                           pour=(not getattr(args, "no_pour", False)),
                            log=(lambda *a, **k: None) if args.json else print)
     if args.json:
         keys = ("name", "project", "passed", "error", "seconds", "board", "drc_passed", "files", "fab_zip",
-                "out_dir", "footprint", "mounting_holes")
+                "out_dir", "footprint", "mounting_holes", "pour")
         out = {k: res.get(k) for k in keys}
         out["mounting_holes"] = (res.get("stages") or {}).get("mounting_holes")
+        out["pour"] = (res.get("stages") or {}).get("pour")
         print(json.dumps(out, ensure_ascii=False, indent=2))
     else:
         b = res.get("board") or {}
@@ -506,6 +508,7 @@ def main(argv=None):
     sp.add_argument("--no-mounting-holes", action="store_true", help="do not add NPTH mounting holes at free board corners")
     sp.add_argument("--mounting-hole-mm", type=float, default=3.0, help="mounting hole diameter in mm (default 3.0)")
     sp.add_argument("--mounting-inset-mm", type=float, default=2.5, help="mounting hole center inset from board edge in mm (default 2.5)")
+    sp.add_argument("--no-pour", action="store_true", help="do not add the GND copper pour (solid copper Fill + stitching via) after routing")
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(fn=cmd_pcb_project)
 

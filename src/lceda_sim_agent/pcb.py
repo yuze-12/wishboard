@@ -247,7 +247,9 @@ def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Opti
                      route_rules: Optional[Dict[str, Any]] = None, route_retries: int = 3,
                      layout_rules: bool = True, locked_positions: Optional[Dict[str, Any]] = None,
                      mounting_holes: bool = True, mounting_hole_mm: float = 3.0,
-                     mounting_inset_mm: float = 2.5, log=print) -> Dict[str, Any]:
+                     mounting_inset_mm: float = 2.5, pour: bool = True, pour_net: str = "GND",
+                     pour_layer: int = 2, power_width_mil: float = 24.0, power_neck_mil: float = 10.0,
+                     log=print) -> Dict[str, Any]:
     """Generic PCB pipeline for ANY JLCEDA Pro project (no case.json / board layout needed).
 
     auto footprint -> sync schematic -> auto layout (LCEDA engine) -> board outline from component
@@ -268,7 +270,7 @@ def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Opti
     os.makedirs(os.path.join(out_dir, "gerber"), exist_ok=True)
     res: Dict[str, Any] = {
         "name": name, "title": raw_name, "project": eprj, "ts": ts, "out_dir": out_dir,
-        "stages": {"footprint": None, "auto": None, "route": None, "export": None}, "board": None,
+        "stages": {"footprint": None, "auto": None, "route": None, "pour": None, "export": None}, "board": None,
         "files": [], "fab_zip": None, "drc_passed": None, "passed": False, "error": None, "seconds": 0.0,
         "footprint": None, "project_backup": None, "footprint_blocked": False,
     }
@@ -332,12 +334,14 @@ def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Opti
         log(f"[auto] components={auto.get('count')} layout={auto.get('layout')} ({auto.get('layout_ms')} ms) "
             f"board={auto.get('board', {}).get('width_mm'):.1f}x{auto.get('board', {}).get('height_mm'):.1f} mm")
         log("[route] autoroute + DRC ...")
-        rargs = {"timeout_s": int(timeout_s), "rules": dict(route_rules or {}), "skip_nets": []}
+        rargs = {"timeout_s": int(timeout_s), "rules": dict(route_rules or {}), "skip_nets": [],
+                 "power_width_mil": float(power_width_mil or 0), "power_neck_mil": float(power_neck_mil or 10)}
         route = lc.invoke_file(sid, "pcb_route.js", rargs, timeout_ms=(int(timeout_s) + 120) * 1000)
         best = {"auto": auto, "route": route, "spread": float(spread)}
         attempts = [{"spread": float(spread), "drc_passed": bool(route.get("drc_passed")),
                      "drc_total": route.get("drc_total")}]
         log(f"[route] autoroute={route.get('autoroute')} route_ms={route.get('route_ms')} "
+            f"power_nets={route.get('power_nets')} width={route.get('power_width_mil')} "
             f"drc_passed={route.get('drc_passed')} drc_total={route.get('drc_total')} {route.get('writeback', '')}")
         # retry matrix: spread x {1, 1.35} with layout rules, final attempt without rules (spread x 1.6);
         # keep the layout/route with the fewest DRC violations.
@@ -382,6 +386,34 @@ def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Opti
             except Exception as e:  # noqa: BLE001
                 res["stages"]["mounting_holes"] = {"error": f"{type(e).__name__}: {e}"}
                 log("[mounting_holes] skipped: " + res["stages"]["mounting_holes"]["error"])
+        # M5 GND pour: shapely polygon -> solid Fill + stitching via(s), DRC-checked (rolled back on failure)
+        if pour and res["drc_passed"]:
+            try:
+                from .pour import plan_pour
+                insp0 = lc.invoke_file(sid, "pcb_inspect.js", timeout_ms=120000)
+                plan = plan_pour(insp0, net=pour_net, layer=int(pour_layer))
+                if plan.get("ok") and plan.get("fills"):
+                    pr = lc.invoke_file(sid, "pcb_pour.js",
+                                        {"net": pour_net, "layer": int(pour_layer), "fills": plan["fills"],
+                                         "vias": plan.get("vias") or [], "rollback_on_fail": True},
+                                        timeout_ms=120000)
+                    pr["stats"] = plan.get("stats")
+                    res["stages"]["pour"] = pr
+                    st = plan.get("stats") or {}
+                    log(f"[pour] fills={len(pr.get('created_fills') or [])} vias={len(pr.get('created_vias') or [])} "
+                        f"coverage={st.get('coverage')} drc_passed={pr.get('drc_passed')} "
+                        f"drc_total={pr.get('drc_total')} rolled_back={pr.get('rolled_back')} "
+                        + (f"errors={pr.get('errors')}" if pr.get("errors") else ""))
+                    if pr.get("drc_passed") is False:
+                        log("[pour] DRC failed after pour -> rolled back: "
+                            + json.dumps((pr.get("drc_violations") or [])[:4], ensure_ascii=False))
+                else:
+                    res["stages"]["pour"] = {"skipped": True, "reason": plan.get("reason") or "no polygon",
+                                             "stats": plan.get("stats")}
+                    log(f"[pour] skipped: {res['stages']['pour']['reason']}")
+            except Exception as e:  # noqa: BLE001
+                res["stages"]["pour"] = {"error": f"{type(e).__name__}: {e}"}
+                log("[pour] skipped: " + res["stages"]["pour"]["error"])
         log("[export] gerber / BOM / pick&place / screenshot ...")
         exp = lc.invoke_file(sid, "pcb_export.js", {"out_dir": out_dir.replace("\\", "/"), "name": name,
                                                     "step": bool(step)}, timeout_ms=300000)
@@ -391,9 +423,22 @@ def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Opti
         try:
             insp = lc.invoke_file(sid, "pcb_inspect.js", timeout_ms=120000)
             res["inspect"] = insp
+            # M6 check: what widths did the power nets actually end up with?
+            try:
+                rsel = res["stages"].get("route") or {}
+                pn = rsel.get("power_nets") or []
+                if pn and insp.get("lines"):
+                    obs: Dict[str, float] = {}
+                    for ln in insp["lines"]:
+                        if ln.get("net") in pn:
+                            obs[ln["net"]] = max(obs.get(ln["net"], 0.0), float(ln.get("width") or 0))
+                    rsel["power_widths"] = obs
+                    log(f"[route] power widths (mil): {obs}")
+            except Exception as e:  # noqa: BLE001
+                log(f"[route] power width check skipped: {e}")
             log(f"[inspect] components={insp.get('counts', {}).get('components')} pads={insp.get('counts', {}).get('pads')} "
                 f"vias={insp.get('counts', {}).get('vias')} lines={insp.get('counts', {}).get('lines')} "
-                f"pours={insp.get('pours')}")
+                f"pours={insp.get('pours')} fills={insp.get('fills')}")
         except Exception as e:  # noqa: BLE001
             res["inspect"] = {"error": f"{type(e).__name__}: {e}"}
             log("[inspect] skipped: " + res["inspect"]["error"])

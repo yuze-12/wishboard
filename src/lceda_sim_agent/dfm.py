@@ -41,6 +41,8 @@ DEFAULT_RULES: Dict[str, Any] = {
     "min_edge_clearance_mm": 0.30,
     "require_copper_pour": False,
     "expected_copper_layers": 2,
+    "silk_tol_mm": 0.02,           # overlap tolerance for the Gerber silkscreen-vs-mask-opening check
+    "silk_overlap_fail": False,    # True -> silkscreen-over-pad blocks the order (fail); default warn
 }
 
 _XL_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
@@ -244,10 +246,10 @@ def _geom_checks(insp: Dict[str, Any], rules: Dict[str, Any], add) -> None:
     elif comps:
         add("rotation", "器件贴片角度", "pass", f"{len(comps)} 个器件均为 0/90/180/270°（贴片友好）", "可装配性")
 
-    # copper pour
-    pours = int(insp.get("pours") or 0)
+    # copper pour (pour regions + solid copper fills written by the M5 pour stage)
+    pours = int(insp.get("pours") or 0) + int(insp.get("fills") or 0)
     if pours > 0:
-        add("copper_pour", "GND 铺铜", "pass", f"检测到 {pours} 个铺铜区域", "几何/工艺")
+        add("copper_pour", "GND 铺铜", "pass", f"检测到 {pours} 个铺铜/铜皮区域", "几何/工艺")
     else:
         st = "fail" if rules.get("require_copper_pour") else "warn"
         add("copper_pour", "GND 铺铜", st, "未铺铜：GND 目前靠走线连接，建议铺铜 + 热焊盘（降低回流阻抗 / 改善焊接）", "几何/工艺")
@@ -259,10 +261,7 @@ def _geom_checks(insp: Dict[str, Any], rules: Dict[str, Any], add) -> None:
     else:
         add("mounting_holes", "安装孔", "warn", "未检测到安装孔（如需螺丝固定，请在机械层/板框内添加）", "可装配性")
 
-    # silkscreen
-    add("silkscreen", "丝印检查", "info",
-        "位号丝印由封装库随器件绘制，API 不暴露独立文字图元，无法自动检查是否压焊盘；请在下单页 Gerber 预览复核（可制造性提醒）",
-        "可装配性")
+    # silkscreen: evaluated on the Gerber (GTO vs GTS) in `evaluate` (silkcheck.py); nothing here.
 
 
 # --------------------------------------------------------------------------- main evaluator
@@ -289,6 +288,7 @@ def evaluate(fab_dir: str, case_id: str, pcb_res: Dict[str, Any], cases_dir: Opt
 
     # --- 2. Gerber package
     gerber_rel = next((f for f in files if f.startswith("gerber/") and f.lower().endswith(".zip")), None)
+    gerber_zip_path: Optional[str] = None
     if not gerber_rel:
         add("gerber", "Gerber 光绘文件", "fail", "制造包中缺少 gerber/*.zip", "制造文件")
     else:
@@ -296,6 +296,7 @@ def evaluate(fab_dir: str, case_id: str, pcb_res: Dict[str, Any], cases_dir: Opt
         if not os.path.isfile(gp):
             add("gerber", "Gerber 光绘文件", "fail", f"找不到 {gerber_rel}", "制造文件")
         else:
+            gerber_zip_path = gp
             try:
                 ent = gerber_entries(gp)
                 need = {"GTL": "顶层铜", "GBL": "底层铜", "GTS": "顶层阻焊", "GBS": "底层阻焊",
@@ -413,6 +414,30 @@ def evaluate(fab_dir: str, case_id: str, pcb_res: Dict[str, Any], cases_dir: Opt
         _geom_checks(insp, rl, add)
     else:
         add("geometry", "PCB 几何检查", "warn", "未取得 PCB 几何数据（旧运行记录或未执行 pcb_inspect），几何类检查已跳过", "几何/工艺")
+
+    # --- 8b. silkscreen over pad (from the Gerber: GTO/GBO strokes vs GTS/GBS mask openings)
+    silk = None
+    if gerber_zip_path:
+        try:
+            from . import silkcheck
+            silk = silkcheck.analyze_zip(gerber_zip_path, tol_mm=float(rl.get("silk_tol_mm", 0.02)))
+        except Exception:  # noqa: BLE001
+            silk = None
+    if silk is not None:
+        n = int(silk.get("overlaps") or 0)
+        if n == 0:
+            add("silkscreen", "丝印压焊盘", "pass",
+                f"丝印未压焊盘（GTO 丝印图元 {silk.get('strokes', 0)} 个 / GTS 阻焊开窗 {silk.get('openings', 0)} 个，0 处重叠）",
+                "可装配性")
+        else:
+            st = "fail" if rl.get("silk_overlap_fail") else "warn"
+            samp = "、".join(f"({x:.1f},{y:.1f})mm" for x, y in (silk.get("samples") or [])[:5])
+            add("silkscreen", "丝印压焊盘", st,
+                f"丝印与阻焊开窗重叠 {n} 处（例：{samp}）：丝印可能印到焊盘上，建议在封装里把位号丝印外移/缩短",
+                "可装配性")
+    else:
+        add("silkscreen", "丝印压焊盘", "info",
+            "未能解析 Gerber 的 GTO/GTS，丝印压焊盘未自动检查；请在下单页 Gerber 预览复核", "可装配性")
 
     # --- 9. process assumptions (always info)
     add("assume_process", "工艺假设", "info",

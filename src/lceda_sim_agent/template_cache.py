@@ -105,6 +105,40 @@ def _find_by_case(case: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def get_by_id(tid: str) -> Optional[Dict[str, Any]]:
+    for t in _load_all():
+        if t.get("id") == tid:
+            return t
+    return None
+
+
+def _read_layout(cases_dir: str, case: str) -> Optional[Dict[str, Any]]:
+    """Layout (component positions) saved by a successful PCB run of this case -> template field."""
+    try:
+        lp = os.path.join(cases_dir, case, "layout.json")
+        if not os.path.isfile(lp):
+            return None
+        with open(lp, encoding="utf-8") as f:
+            lj = json.load(f)
+        pos = lj.get("positions") or {}
+        if not pos:
+            return None
+        return {"positions": pos, "board": lj.get("board")}
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def update_layout(case: str, positions: Dict[str, Any], board: Optional[Dict[str, Any]] = None) -> bool:
+    """Store the validated PCB layout of `case` into its template (关键器件锁定布局随模板复用)."""
+    t = _find_by_case(case)
+    if not t or not positions:
+        return False
+    t["layout"] = {"positions": positions, "board": board}
+    t["layout_updated"] = now_stamp()
+    _write(t)
+    return True
+
+
 def save_from_state(state: Dict[str, Any], cases_dir: str) -> Optional[Dict[str, Any]]:
     """Distil an approved design run (state from agentflow) into a cached template."""
     case = state.get("case")
@@ -119,6 +153,9 @@ def save_from_state(state: Dict[str, Any], cases_dir: str) -> Optional[Dict[str,
         existing["numbers"] = _numbers(req)
         existing["uses"] = int(existing.get("uses") or 0) + 1
         existing["last_used"] = now_stamp()
+        lay = _read_layout(cases_dir, case)
+        if lay:
+            existing["layout"] = lay
         _write(existing)
         return existing
     spec = {}
@@ -138,6 +175,9 @@ def save_from_state(state: Dict[str, Any], cases_dir: str) -> Optional[Dict[str,
         "model": state.get("model"), "created": now_stamp(), "last_used": now_stamp(), "uses": 1,
         "accepted": True,
     }
+    lay = _read_layout(cases_dir, case)
+    if lay:
+        t["layout"] = lay
     _write(t)
     return t
 
@@ -214,4 +254,5 @@ def reuse(tpl: Dict[str, Any], cases_dir: str, runs_dir: str) -> Optional[Dict[s
         "model": tpl.get("model"), "iterations": [], "reused": True, "template": tpl["id"],
         "parts": d.get("parts") or [], "nets": d.get("nets") or {}, "sources": d.get("sources") or [],
         "measures": d.get("measures") or {}, "constraints": d.get("constraints") or [], "seconds": 0.0,
+        "design_warnings": d.get("design_warnings") or [], "estimate": d.get("estimate") or {},
     }

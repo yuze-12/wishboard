@@ -188,9 +188,10 @@ if (a.layout !== false && a.layout_rules !== false) {
       boxes.set(cap.ref, { x0: placed.x - capHalf, y0: placed.y - capHalf, x1: placed.x + capHalf, y1: placed.y + capHalf });
       moved.push({ ref: cap.ref, near: targetIc.ref, net: sigPad.net, from: [Math.round(cap.x), Math.round(cap.y)], to: [Math.round(placed.x), Math.round(placed.y)], old_box: oldBox });
     }
-    // ---- connectors to the board edge (edge-facing placement) ----
+    // ---- connectors to the board edge (edge-facing placement + rotation: pin row parallel to the edge) ----
     const movedConnectors = [];
     const conns = compList.filter(o => isConnector(o.ref) && !lockedRefs.has(o.ref));
+    const normRot = (a) => ((Math.round(Number(a) || 0) % 360) + 360) % 360;
     if (conns.length) {
       let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
       for (const o of compList) {
@@ -200,13 +201,28 @@ if (a.layout !== false && a.layout_rules !== false) {
       }
       for (const conn of conns) {
         const b = boxes.get(conn.ref);
-        const bw = b.x1 - b.x0, bh = b.y1 - b.y0;
+        const bw0 = b.x1 - b.x0, bh0 = b.y1 - b.y0;
         const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+        // pad-row axis in world coords: 'x' (row horizontal) or 'y' (row vertical)
+        let axis = null;
+        if (conn.pads.length >= 2) {
+          const xs = conn.pads.map(p => p.x), ys = conn.pads.map(p => p.y);
+          const spanX = Math.max.apply(null, xs) - Math.min.apply(null, xs);
+          const spanY = Math.max.apply(null, ys) - Math.min.apply(null, ys);
+          if (Math.max(spanX, spanY) > 1) axis = spanX >= spanY ? 'x' : 'y';
+        }
+        const rot0 = normRot(conn.rot);
         const dists = [
           ['left', cx - bx0], ['right', bx1 - cx], ['bottom', cy - by0], ['top', by1 - cy],
         ].sort((p, q) => p[1] - q[1]);
-        let placed = null, chosen = null;
+        let placed = null, chosen = null, chosenRot = rot0;
         for (const [side] of dists) {
+          // edge-facing: pin row parallel to the board edge (left/right edge -> vertical row 'y';
+          // top/bottom edge -> horizontal row 'x'); rotate 90 deg when the row is perpendicular
+          const wantAxis = (side === 'left' || side === 'right') ? 'y' : 'x';
+          const rotate = !!axis && axis !== wantAxis;
+          const rot = rotate ? ((rot0 + 90) % 360) : rot0;
+          const bw = rotate ? bh0 : bw0, bh = rotate ? bw0 : bh0;
           for (const inset of [0, 15, 30, 50]) {
             let nx = cx, ny = cy;
             if (side === 'left') { nx = bx0 + bw / 2 + inset; ny = Math.min(Math.max(cy, by0 + bh / 2), by1 - bh / 2); }
@@ -214,16 +230,19 @@ if (a.layout !== false && a.layout_rules !== false) {
             else if (side === 'bottom') { ny = by0 + bh / 2 + inset; nx = Math.min(Math.max(cx, bx0 + bw / 2), bx1 - bw / 2); }
             else { ny = by1 - bh / 2 - inset; nx = Math.min(Math.max(cx, bx0 + bw / 2), bx1 - bw / 2); }
             const nb = { x0: nx - bw / 2, y0: ny - bh / 2, x1: nx + bw / 2, y1: ny + bh / 2 };
-            if (!overlaps(conn.ref, nb, 18)) { placed = { x: nx, y: ny }; chosen = side; break; }
+            if (!overlaps(conn.ref, nb, 18)) { placed = { x: nx, y: ny }; chosen = side; chosenRot = rot; break; }
           }
           if (placed) break;
         }
         if (!placed) { layoutRules.skipped.push(conn.ref + ': no free edge slot'); continue; }
+        const rotated = chosenRot !== rot0;
         await eda.pcb_PrimitiveComponent.modify(conn.c.getState_PrimitiveId(), {
-          x: placed.x, y: placed.y, rotation: conn.rot, layer: conn.layer,
+          x: placed.x, y: placed.y, rotation: chosenRot, layer: conn.layer,
         });
+        const bw = rotated ? bh0 : bw0, bh = rotated ? bw0 : bh0;
         boxes.set(conn.ref, { x0: placed.x - bw / 2, y0: placed.y - bh / 2, x1: placed.x + bw / 2, y1: placed.y + bh / 2 });
-        movedConnectors.push({ ref: conn.ref, side: chosen, from: [Math.round(conn.x), Math.round(conn.y)], to: [Math.round(placed.x), Math.round(placed.y)] });
+        movedConnectors.push({ ref: conn.ref, side: chosen, rotated: rotated, rotation: chosenRot,
+          from: [Math.round(conn.x), Math.round(conn.y)], to: [Math.round(placed.x), Math.round(placed.y)] });
       }
     }
     if (moved.length || movedConnectors.length) {

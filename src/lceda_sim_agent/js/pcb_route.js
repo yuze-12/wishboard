@@ -7,9 +7,42 @@ await eda.pcb_Document.save();
 await eda.pcb_Document.clearRouting();
 await new Promise(r => eda.sys_Timer.setTimeoutTimer('w0', 500, r));
 const t0 = Date.now();
+// M6: widen power rails. Detect power nets from pads and hand them to the ultra-fast engine
+// as a net class (width = power_width_mil, neck = power_neck_mil for pad entry).
+const engineConfig = { rules: rules, keepExisting: true, skipNets: a.skip_nets || [] };
+const powerNets = [];
+const pw = Number(a.power_width_mil || 0);
+if (pw > 0) {
+  const isPower = (n) => {
+    const s = String(n || '').trim().toUpperCase();
+    if (!s) return false;
+    if (/GND/.test(s)) return false;
+    if (/^(A|D|P)?V(CC|DD|EE|BUS|BAT|USB|SYS|REF|REG|DDIO|DDA|PP)/.test(s)) return true;
+    if (/^(PWR|POWER)/.test(s)) return true;
+    if (/^[+-]?\d+(V\d+)?(L)?$/.test(s) && /V/.test(s)) return true;   // 3V3 / 5V / 12V / 1V8
+    if (/^[+-]?V\d+(V\d+)?$/.test(s)) return true;                      // V5 / V12 / V3V3
+    return false;
+  };
+  try {
+    const pads = await eda.pcb_PrimitivePad.getAll();
+    const seen = {};
+    const skip = new Set((a.skip_nets || []).map(x => String(x).toLowerCase()));
+    for (const p of (pads || [])) {
+      const n = p.getState_Net() || '';
+      if (!n || seen[n] || skip.has(String(n).toLowerCase())) continue;
+      if (isPower(n)) { seen[n] = 1; powerNets.push(n); }
+    }
+  } catch (e) {}
+  if (powerNets.length) {
+    const neck = Number(a.power_neck_mil || 0) || Math.min(Number(rules.clearance || 10), pw);
+    engineConfig.classes = [{
+      name: 'power', nets: powerNets, width: pw, neck: neck, priority: 3,
+    }];
+  }
+}
 const job = await eda.pcb_Document.startAutoRouting({
   optimization: 2,
-  engineConfig: { rules: rules, keepExisting: true, skipNets: a.skip_nets || [] }
+  engineConfig: engineConfig
 });
 const jobId = job && job.jobId;
 if (!jobId) throw new Error('startAutoRouting returned no jobId');
@@ -37,6 +70,8 @@ if (!passed) {
 const violations = detail && detail.violations ? detail.violations : [];
 return {
   autoroute: st.state,
+  power_nets: powerNets,
+  power_width_mil: powerNets.length ? pw : 0,
   route_ms: Date.now() - t0,
   writeback: writeback,
   drc_passed: passed,

@@ -85,7 +85,10 @@ SYSTEM_PROMPT = """你是资深模拟电路设计工程师，要把用户的自�
 一、parts（器件清单）
 - 每个器件：{{"ref","kind","value","package"?,"lcsc"?,"search"?,"model"?,"rating"?}}
 - 降额与成本：电容请带 "rating"（耐压，如 "25V"），接电源轨的电容耐压至少取供电电压的 2 倍（如 ±12V → ≥25V，5V → ≥16V）；
-  电阻/电容优先用 0603/0805 常用封装并尽量复用同一料号；控制器件总数与总面积（能合并就合并，避免无谓堆料）。
+  电阻功率按封装降额 50% 使用（0603≈0.1W、0805≈0.125W、1206≈0.25W；可用 "rating":"0.25W" 覆盖），
+  接电源轨的电阻/分压/限流电阻先按 V²/R 估最坏功耗，超过封装额定一半就换更大封装或加大阻值；
+  电阻/电容优先用 0603/0805 常用封装并尽量复用同一料号；控制器件总数与总面积（能合并就合并，避免无谓堆料）；
+  用户给出成本/预算上限时，按常用基础库料号（0603 阻容 ~0.01-0.02 元、运放 ~0.5-0.8 元）控制 BOM 成本。
 - 已验证可直接仿真的器件（推荐）：
   * kind "R"/"C"/"L"：value 用 10k / 4.7k / 100nF / 10nF / 10uH 等（不带 Ω/F/H 后缀也可），package 默认 "0603"；
     值尽量取 E24/E96 标准值（立创库能搜到）；理论算出 7.96nF 这类非标值时，改用 8.2nF 或用两个标准值并联/串联，不要直接写非标值；
@@ -376,8 +379,83 @@ def _sanitize(obj: Dict[str, Any], requirement: str) -> Dict[str, Any]:
                     warns.append(f"{p['ref']}（{p['value']}）耐压 {rv:g}V 不足：电源轨 {vmax:g}V 建议 ≥ {2 * vmax:g}V")
             else:
                 warns.append(f"{p['ref']}（{p['value']}）接电源轨但未标注耐压 rating（建议 ≥ {2 * vmax:g}V）")
+
+    # ---- M7: resistor power derating (worst-case V^2/R vs 50% of package rating) ----
+    r_power = {"0201": 0.05, "0402": 0.0625, "0603": 0.1, "0805": 0.125, "1206": 0.25,
+               "1210": 0.33, "2010": 0.75, "2512": 1.0}
+    signed: Dict[str, float] = {}
+    for s in out_src:
+        mm = re.search(r"\bDC\s*(-?\d+(?:\.\d+)?)", s.get("spec") or "", re.I)
+        if mm:
+            v = float(mm.group(1))
+            if abs(v) >= 1.5:
+                signed[s["pos"]] = v
+    max_r_p, max_r_ref = 0.0, ""
+    for p in out_parts:
+        if p["kind"] != "R":
+            continue
+        pkg = str(p.get("package") or "0603").upper().replace(" ", "")
+        prated = r_power.get(pkg, 0.1)
+        rr = re.search(r"(\d+(?:\.\d+)?)\s*W", str(p.get("rating") or ""), re.I)
+        if rr:
+            try:
+                prated = float(rr.group(1))
+            except Exception:  # noqa: BLE001
+                pass
+        rv = parse_value(p.get("value") or "")
+        if not rv or rv <= 0:
+            continue
+        v_nets = [signed[n] for n in (out_nets.get(p["ref"]) or {}).values() if n in signed]
+        if not v_nets:
+            continue
+        vdrop = abs(v_nets[0] - v_nets[1]) if len(v_nets) >= 2 else abs(v_nets[0])
+        if vdrop <= 0:
+            continue
+        pwr = vdrop * vdrop / rv
+        if pwr > max_r_p:
+            max_r_p, max_r_ref = pwr, p["ref"]
+        if pwr > 0.5 * prated + 1e-12:
+            warns.append(f"{p['ref']}（{p['value']}，{pkg or '0603'} 额定 {prated:g}W）最坏功耗约 {pwr * 1000:.0f}mW，"
+                         f"超过 50% 降额限值 {prated * 500:.0f}mW（建议加大阻值或换 0805/1206）")
+
+    # ---- M7: BOM cost estimate (generic LCSC 1-10 pcs prices, NOT a live quote) ----
+    r_cost = {"0201": 0.004, "0402": 0.006, "0603": 0.01, "0805": 0.015, "1206": 0.03, "1210": 0.05, "2512": 0.12}
+    c_cost = {"0201": 0.01, "0402": 0.012, "0603": 0.02, "0805": 0.03, "1206": 0.08, "1210": 0.12}
+    l_cost = {"0201": 0.15, "0402": 0.2, "0603": 0.3, "0805": 0.35, "1206": 0.6}
+    cost = 0.0
+    for p in out_parts:
+        k = p["kind"]
+        pkg = str(p.get("package") or "0603").upper().replace(" ", "")
+        if k == "R":
+            unit = r_cost.get(pkg, 0.01)
+        elif k == "C":
+            unit = c_cost.get(pkg, 0.02)
+            cr = re.search(r"(\d+(?:\.\d+)?)\s*V", str(p.get("rating") or ""), re.I)
+            if cr and float(cr.group(1)) >= 25:
+                unit *= 1.4   # 25V+ 0603 (X7R) is a bit pricier
+        elif k == "L":
+            unit = l_cost.get(pkg, 0.3)
+        elif k == "opamp_dual":
+            unit = 0.5 if str(p.get("value")).upper().startswith("TL") else 0.8
+        elif k == "opamp_single":
+            unit = 0.8
+        else:
+            unit = 0.8
+        cost += unit
+    bom_cost = round(cost, 2)
+    cb = re.search(r"(?:成本|预算|价格|bom)\D{0,6}?(?:≤|<=|小于|低于|不超过|控制在|预算为?|为)?\s*(\d+(?:\.\d+)?)\s*(?:元|块|rmb)", requirement or "", re.I)
+    if cb:
+        try:
+            cbudget = float(cb.group(1))
+            if bom_cost > cbudget:
+                warns.append(f"预估 BOM 成本约 {bom_cost:.2f} 元，超过预算 {cbudget:g} 元（建议精简器件/换基础库常用料号）")
+        except Exception:  # noqa: BLE001
+            pass
+
     obj["estimate"] = {"parts": len(out_parts), "area_mm2": round(area, 1), "area_budget_mm2": budget,
-                       "supply_v": vmax}
+                       "supply_v": vmax, "max_resistor_power_w": round(max_r_p, 4),
+                       "max_resistor_power_ref": max_r_ref, "bom_cost_rmb": bom_cost,
+                       "bom_cost_note": "估算（1-10 片散买量级经验单价，非实时报价）"}
     return obj
 
 

@@ -15,8 +15,8 @@ await eda.dmt_EditorControl.waitForDocumentReady(tabId);
 
 const out = {
   board: null, components: [], pads: [], vias: [], lines: [],
-  pours: 0, strings: 0, layers: [],
-  counts: { components: 0, pads: 0, vias: 0, lines: 0 },
+  pours: 0, fills: 0, strings: 0, layers: [],
+  counts: { components: 0, pads: 0, vias: 0, lines: 0, fills: 0 },
 };
 
 // ---- board outline (layer 11) bbox from polyline polygons
@@ -155,7 +155,12 @@ try {
   }
 } catch (e) {}
 
-// ---- pours / strings
+// ---- pours / fills / strings
 try { out.pours = (await eda.pcb_PrimitivePour.getAll()).length; } catch (e) {}
+try {
+  const fills = await eda.pcb_PrimitiveFill.getAll();
+  out.fills = (fills || []).length;
+  out.counts.fills = out.fills;
+} catch (e) {}
 try { out.strings = (await eda.pcb_PrimitiveString.getAll()).length; } catch (e) {}
 return out;
