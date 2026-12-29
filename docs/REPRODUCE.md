@@ -1,15 +1,16 @@
 # 复现说明（A8）
 
-> 从干净环境按本文命令可复现 C1–C3 的全部数字。最近更新：2026-12-25（W6）。
+> 从干净环境按本文命令可复现 C1–C3 的全部数字。最近更新：2026-12-29（补齐依赖清单与版本）。完整依赖说明见 [`DEPENDENCIES.md`](DEPENDENCIES.md)。
 
 ## 1. 环境要求
 
 | 项 | 要求 |
 |---|---|
 | 系统 | Windows 10/11（Linux/macOS 需自行改路径与 `lceda-pro` 安装位置） |
-| Python | 3.10+，依赖 `numpy`、`scipy`（优化器优先，可无）、`PyYAML`：`pip install numpy scipy pyyaml` |
+| Python | 3.10+（实测 3.10.11）；`pip install -r requirements.txt`：`numpy`（必）、`scipy`（推荐，缺失退回模式搜索）、`matplotlib`（报告图表）、`PyYAML`（流程）、`requests`（在线价格）、`shapely`（PCB/DFM）。本机验证版本：numpy 2.2.6 / scipy 1.15.3 / matplotlib 3.10.9 / PyYAML 6.0.3 / requests 2.34.2 / shapely 2.1.2 |
 | ngspice | 路径写入环境变量 `NGSPICE`，或在本目录建 `config.local.json`：`{"ngspice": "C:/path/to/ngspice.exe"}` |
-| 嘉立创EDA 专业版 | 仅 W1 建工程与 W5 流程需要（内置 `lceda-pro` CLI，实测 4.1.140）；纯仿真/优化/容差不需要 |
+| 嘉立创EDA 专业版 | 仅 W1 建工程、W5 流程与 PCB 出板需要（内置 `lceda-pro` CLI，实测 **4.1.140**）；不在默认位置时设 `LCEDA_CLI`。纯仿真/优化/容差不需要 |
+| LLM API Key | **可选**：仅 Web Agent 自由设计与 `model_compare.py`/`model_matrix.py` 多模型对比需要；离线复现与 `tests/` 不需要任何 Key。配置方式与多厂商模板见 [`DEPENDENCIES.md`](DEPENDENCIES.md) 第 4 节 |
 
 ```bash
 cd lceda-sim-agent

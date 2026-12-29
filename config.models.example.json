@@ -7,7 +7,7 @@
       "api_key_env": "DEEPSEEK_API_KEY",
       "model": "deepseek-v4-pro",
       "max_tokens": 32768,
-      "timeout": 300
+      "timeout": 600
     },
     {
       "vendor": "Qwen",
@@ -16,7 +16,7 @@
       "api_key_env": "DASHSCOPE_API_KEY",
       "model": "qwen4-max",
       "max_tokens": 32768,
-      "timeout": 300
+      "timeout": 600
     },
     {
       "vendor": "Zhipu",
@@ -25,7 +25,7 @@
       "api_key_env": "ZHIPU_API_KEY",
       "model": "glm-5.4",
       "max_tokens": 32768,
-      "timeout": 300
+      "timeout": 600
     },
     {
       "vendor": "Moonshot",
@@ -34,7 +34,11 @@
       "api_key_env": "MOONSHOT_API_KEY",
       "model": "kimi-k3.1-pro",
       "max_tokens": 32768,
-      "timeout": 300
+      "timeout": 600,
+      "temperature": 1.0,
+      "extra": {
+        "reasoning_effort": "high"
+      }
     },
     {
       "vendor": "ByteDance",
@@ -43,7 +47,7 @@
       "api_key_env": "ARK_API_KEY",
       "model": "doubao-seed-2-2-turbo-261215",
       "max_tokens": 32768,
-      "timeout": 300
+      "timeout": 600
     },
     {
       "vendor": "MiniMax",
@@ -52,7 +56,10 @@
       "api_key_env": "MINIMAX_API_KEY",
       "model": "MiniMax-M4",
       "max_tokens": 32768,
-      "timeout": 300
+      "timeout": 600,
+      "extra": {
+        "reasoning_effort": "high"
+      }
     },
     {
       "vendor": "Tencent",
@@ -61,7 +68,12 @@
       "api_key_env": "TENCENT_API_KEY",
       "model": "hy4",
       "max_tokens": 32768,
-      "timeout": 300
+      "timeout": 300,
+      "extra": {
+        "thinking": {
+          "type": "disabled"
+        }
+      }
     },
     {
       "vendor": "Baidu",
@@ -70,7 +82,7 @@
       "api_key_env": "QIANFAN_API_KEY",
       "model": "ernie-5.1",
       "max_tokens": 32768,
-      "timeout": 300
+      "timeout": 600
     },
     {
       "vendor": "StepFun",
@@ -79,7 +91,7 @@
       "api_key_env": "STEPFUN_API_KEY",
       "model": "step-5",
       "max_tokens": 32768,
-      "timeout": 300
+      "timeout": 600
     },
     {
       "vendor": "Meituan",
@@ -88,7 +100,7 @@
       "api_key_env": "LONGCAT_API_KEY",
       "model": "LongCat-2.5",
       "max_tokens": 32768,
-      "timeout": 300
+      "timeout": 600
     }
   ]
 }

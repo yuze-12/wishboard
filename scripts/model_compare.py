@@ -70,13 +70,15 @@ def _chat_once(url: str, api_key: str, payload: Dict[str, Any], timeout: int) ->
 
 
 def _chat(base_url: str, api_key: str, model: str, messages: List[Dict[str, str]], max_tokens: int,
-          timeout: int = 180) -> Dict[str, Any]:
+          timeout: int = 180, temperature: float = 0.2, extra: Dict[str, Any] | None = None) -> Dict[str, Any]:
     url = base_url.rstrip("/") + "/chat/completions"
-    payload: Dict[str, Any] = {"model": model, "messages": messages, "temperature": 0.2,
+    payload: Dict[str, Any] = {"model": model, "messages": messages, "temperature": temperature,
                                "max_tokens": max_tokens, "response_format": {"type": "json_object"}}
+    if extra:
+        payload.update(extra)
     # 兼容性兜底：部分 OpenAI 兼容端点不支持 response_format=json_object（报 400/422）。
     # 遇到这类错误时去掉 response_format 再试一次；网络/限流错误最多重试 2 次。
-    for attempt in range(3):
+    for attempt in range(5):
         try:
             return _chat_once(url, api_key, payload, timeout)
         except urllib.error.HTTPError as e:
@@ -93,8 +95,11 @@ def _chat(base_url: str, api_key: str, model: str, messages: List[Dict[str, str]
             if e.code in (400, 422) and payload.get("max_tokens", 0) > 4096 and "max_tokens" in low:
                 payload["max_tokens"] = max(4096, int(payload["max_tokens"]) // 2)
                 continue
-            if e.code in (429, 500, 502, 503, 504) and attempt < 2:
-                time.sleep(3 * (attempt + 1))
+            if e.code in (400, 422) and "temperature" in low and payload.get("temperature") != 1.0:
+                payload["temperature"] = 1.0
+                continue
+            if e.code in (408, 429, 500, 502, 503, 504, 529) and attempt < 4:
+                time.sleep(4 * (attempt + 1))
                 continue
             raise RuntimeError(f"HTTP {e.code}: {body[:400]}") from None
         except (urllib.error.URLError, TimeoutError, OSError) as e:
@@ -122,7 +127,8 @@ def eval_one(mcfg: Dict[str, Any], item: Dict[str, str]) -> Dict[str, Any]:
     messages = [{"role": "system", "content": system}, {"role": "user", "content": "需求：" + item["requirement"]}]
     try:
         resp = _chat(str(mcfg["base_url"]), key, str(mcfg["model"]), messages,
-                     int(mcfg.get("max_tokens") or 6000), int(mcfg.get("timeout") or 180))
+                     int(mcfg.get("max_tokens") or 6000), int(mcfg.get("timeout") or 180),
+                     float(mcfg.get("temperature", 0.2)), mcfg.get("extra") or None)
         rec["seconds_llm"] = round(time.time() - t0, 2)
         usage = resp.get("usage") or {}
         rec["prompt_tokens"] = usage.get("prompt_tokens")
@@ -201,13 +207,14 @@ def summarize(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         m["completion_tokens"] += int(r.get("completion_tokens") or 0)
         m["errors"] += 1 if r.get("error") else 0
     out = []
+    has_time = any(float(r.get("seconds_total") or 0) > 0 for r in rows)
     for m in models.values():
         n = max(1, m["n"])
         m["json_ok_rate"] = round(m["json_ok"] / n, 3)
         m["schema_ok_rate"] = round(m["schema_ok"] / n, 3)
         m["sim_ok_rate"] = round(m["sim_ok"] / n, 3)
         m["pass"] = m["sim_ok"]
-        m["avg_seconds"] = round(m["seconds_total"] / n, 1)
+        m["avg_seconds"] = round(m["seconds_total"] / n, 1) if has_time else None
         out.append(m)
     out.sort(key=lambda x: (-x["pass"], -x["json_ok"], -x["schema_ok"], x["avg_seconds"]))
     return {"generated": time.strftime("%Y-%m-%d %H:%M:%S"), "n_cases": len(CORPUS),
@@ -229,8 +236,9 @@ def to_markdown(sm: Dict[str, Any]) -> str:
         "|---|---|---|---|---|---|---|---|---|",
     ]
     for i, m in enumerate(sm.get("models") or [], 1):
+        avg = "—" if m.get("avg_seconds") in (None, 0) else m["avg_seconds"]
         lines.append(f"| {i} | {m.get('vendor', '')} | `{m['model']}` | {m['sim_ok']}/{m['n']} | "
-                     f"{m['json_ok']}/{m['n']} | {m['schema_ok']}/{m['n']} | {m['avg_seconds']} | "
+                     f"{m['json_ok']}/{m['n']} | {m['schema_ok']}/{m['n']} | {avg} | "
                      f"{m['prompt_tokens']} | {m['completion_tokens']} |")
     lines.append("")
     return "\n".join(lines)

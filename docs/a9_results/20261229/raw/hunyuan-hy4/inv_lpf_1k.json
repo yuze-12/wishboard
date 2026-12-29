@@ -1,0 +1,16 @@
+{
+  "content": "{\"name\":\"inv_lpf_1k_ne5532\",\"title\":\"NE5532 反相一阶有源低通（增益 -2，fc 1kHz，±12V）\",\"description\":\"NE5532 单位 A 构成反相一阶低通：R1=10k 输入，RF=20k 与 CF=8.2nF 并联反馈，通带增益 -RF/R1=-2（幅度 2），fc=1/(2π·RF·CF)≈971Hz（用 E24 标准 8.2nF 替代理论 7.96nF，落在 1kHz±10% 内）；同相端经 10k 接地以平衡输入偏置电流，输出带 10k 负载。单位 B 不连接引脚，自动 NC。\",\"requirements\":{\"gain\":\"通带幅度 2（反相 -2）@100Hz\",\"fc\":\"1kHz（允许 900~1100Hz）\",\"supply\":\"±12V\",\"offset\":\"输出直流失调 <50mV\",\"output\":\"0.5V 峰值 1kHz 输入时输出约 1.0V 峰值，不削顶\"},\"cautions\":[\"CF 取 8.2nF 标准值，实际 fc≈971Hz，仍在 1kHz±10% 范围内\",\"去耦电容建议靠近 U1 的 8/4 脚各放 100nF 到 GND（PCB 阶段补充，仿真电源为理想源）\",\"同相端 10k 到 GND 用于偏置电流补偿，不可悬空\",\"输入 SIN 峰值 0.5V，输出峰值约 1V，远低于 ±10.5V 轨限\"],\"parts\":[{\"ref\":\"U1\",\"kind\":\"opamp_dual\",\"value\":\"NE5532\"},{\"ref\":\"R1\",\"kind\":\"R\",\"value\":\"10k\",\"package\":\"0603\"},{\"ref\":\"RF\",\"kind\":\"R\",\"value\":\"20k\",\"package\":\"0603\"},{\"ref\":\"CF\",\"kind\":\"C\",\"value\":\"8.2nF\",\"package\":\"0603\",\"rating\":\"25V\"},{\"ref\":\"RB\",\"kind\":\"R\",\"value\":\"10k\",\"package\":\"0603\"},{\"ref\":\"RL\",\"kind\":\"R\",\"value\":\"10k\",\"package\":\"0603\"}],\"nets\":{\"U1\":{\"1\":\"OUT\",\"2\":\"INN\",\"3\":\"GND\",\"8\":\"VCC\",\"4\":\"VEE\"},\"R1\":{\"1\":\"IN\",\"2\":\"INN\"},\"RF\":{\"1\":\"INN\",\"2\":\"OUT\"},\"CF\":{\"1\":\"INN\",\"2\":\"OUT\"},\"RB\":{\"1\":\"GND\",\"2\":\"GND\"},\"RL\":{\"1\":\"OUT\",\"2\":\"GND\"}},\"sources\":[{\"ref\":\"VCC\",\"pos\":\"VCC\",\"neg\":\"0\",\"spec\":\"DC 12\"},{\"ref\":\"VEE\",\"pos\":\"VEE\",\"neg\":\"0\",\"spec\":\"DC -12\"},{\"ref\":\"VIN\",\"pos\":\"IN\",\"neg\":\"0\",\"spec\":\"DC 0 AC 1 SIN(0 0.5 1k)\"}],\"analyses\":[\"ac\",\"tran\"],\"measures\":{\"gain_100\":{\"analysis\":\"ac\",\"vector\":\"OUT\",\"fn\":\"gain_at\",\"freq\":100},\"phase_100\":{\"analysis\":\"ac\",\"vector\":\"OUT\",\"fn\":\"phase_at\",\"freq\":100},\"gain_1k\":{\"analysis\":\"ac\",\"vector\":\"OUT\",\"fn\":\"gain_at\",\"freq\":1000},\"fc_3db\":{\"analysis\":\"ac\",\"vector\":\"OUT\",\"fn\":\"fc_3db\",\"band\":[10,1000000.0]},\"vout_pp\":{\"analysis\":\"tran\",\"vector\":\"OUT\",\"fn\":\"pp\",\"window\":[0.001,0.003]},\"vout_mean\":{\"analysis\":\"tran\",\"vector\":\"OUT\",\"fn\":\"mean\",\"window\":[0.001,0.003]},\"vout_max\":{\"analysis\":\"tran\",\"vector\":\"OUT\",\"fn\":\"max\",\"window\":[0.001,0.003]},\"vout_min\":{\"analysis\":\"tran\",\"vector\":\"OUT\",\"fn\":\"min\",\"window\":[0.001,0.003]},\"clip\":{\"analysis\":\"tran\",\"vector\":\"OUT\",\"fn\":\"clip_frac\",\"level\":10.5,\"window\":[0.001,0.003]}},\"constraints\":[\"gain_100 >= 1.9 and gain_100 <= 2.1\",\"abs(abs(phase_100) - 180) <= 5\",\"fc_3db >= 900 and fc_3db <= 1100\",\"gain_1k >= 1.3 and gain_1k <= 1.6\",\"vout_pp >= 1.8 and vout_pp <= 2.2\",\"abs(vout_mean) <= 0.05\",\"vout_max <= 10.5 and vout_min >= -10.5\",\"clip <= 0.0\"]}",
+  "reasoning_content": "",
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 2906,
+    "completion_tokens": 1058,
+    "total_tokens": 3964,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    }
+  }
+}

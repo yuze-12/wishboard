@@ -1,0 +1,7 @@
+# Python dependencies — tested versions shown in docs/DEPENDENCIES.md
+numpy>=1.26
+scipy>=1.10
+matplotlib>=3.7
+PyYAML>=6.0
+requests>=2.31
+shapely>=2.0

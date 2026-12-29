@@ -59,7 +59,7 @@
 | A6 | 回写与复验 | **通过** | 回写后重新导网表+仿真：最大偏差 0.00e+00，3/3 约束 |
 | A7 | 门禁与回滚 | **通过** | 改坏 R5 → `gain_20k`=0.100 → 自动回滚，`checksum_match=true` |
 | A8 | 三案例可复现 | **通过** | `scripts/reproduce.py --tests` → **19/19** |
-| A9 | 多模型兼容 | 进行中 | DeepSeek `deepseek-flash` / `deepseek-v4-pro` / WorkBuddy 宿主 3 行 9/9 通过；**1/3 家厂商**，待补 2 家 key |
+| A9 | 多模型兼容 | **通过**（4 家厂商设计层实测，2026-12-29） | Kimi 3/4、DeepSeek 2/4、MiniMax 2/4、混元 1/4（合计 8/16 一次仿真通过；JSON/Schema 16/16）；W6 工具矩阵 DeepSeek 2 API 模型 + WorkBuddy 宿主 6/6；原始输出见 `docs/a9_results/20261229/` |
 | A10 | 交付完整 | 进行中 | README/验收表/架构图/流程图/复现说明/矩阵已完成；演示视频与提交待 W7 |
 
 ## 三个测试案例（`.eprj3` 真实工程）
@@ -89,12 +89,14 @@
 
 ## 快速开始
 
-**环境要求**（Windows 10/11）：
+**环境要求**（Windows 10/11；完整依赖、验证版本与可选组件见 [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md)）：
 
-- 嘉立创EDA 专业版桌面客户端（内置 `lceda-pro` CLI，本机实测 **JLCEDA Pro 4.1.140**）；
-- Python 3.10+（W1–W2 仅标准库；W3 起需要 `numpy`；W4 优化器优先用 `scipy` 的 Nelder-Mead，没有 scipy 时自动退回模式搜索）：`pip install numpy scipy`；
-- ngspice（W3 仿真需要）：把路径写入环境变量 `NGSPICE`，或在本目录建 `config.local.json`：
-  `{"ngspice": "C:/path/to/ngspice.exe"}`（该文件已 git 忽略）。
+- **Python 3.10+**（实测 3.10.11）：`pip install -r requirements.txt`（`numpy`、`scipy`、`matplotlib`、`PyYAML`、`requests`、`shapely`；纯离线复现需要 `numpy` + `PyYAML` + `matplotlib`，`scipy` 缺失时优化器自动退回模式搜索）；
+- **ngspice**（仿真必需）：把路径写入环境变量 `NGSPICE`，或在本目录建 `config.local.json`：
+  `{"ngspice": "C:/path/to/ngspice.exe"}`（该文件已 git 忽略）；
+- **嘉立创EDA 专业版桌面客户端**（建工程 / 流程回写 / PCB / Web Agent 必需；内置 `lceda-pro` CLI，本机实测 **JLCEDA Pro 4.1.140**）：不在默认位置时设置 `LCEDA_CLI` 指向 `lceda-pro.exe`；
+- **LLM API Key（仅 AI 自由设计与多厂商对比需要，可不配）**：写入 `config.local.json` 的 `llm` 段（`provider` / `api_key` / `model`）或环境变量（默认 `DEEPSEEK_API_KEY`）；离线复现与 `tests/` 不需要任何 Key。多厂商模板见 `config.models.example.json`，实测说明见 `docs/MODEL_MATRIX.md`；
+- **可选增强**：豆包桌面端 / MCP 客户端连接 `mcp_server.py`（16 个立创EDA工具）；`scripts/mcp_http.py` 若检测到仓库外的 `../multism新工作室/mcp_server.py`，会额外合并 27 个 KiCad/工作室工具（缺失时只提供 16 个立创工具，属正常降级）。
 
 ```bash
 cd lceda-sim-agent
@@ -265,7 +267,7 @@ lceda-sim-agent/
 | W3 仿真与约束 | ngspice AC/TRAN + 指标函数 + 约束门禁 | C1 5/5、C3 2/2 通过；C2 基线 0/3（W4 优化目标） |
 | W4 优化与容差 | C2 优化到 R5=75k/R7=357/R6=169k（f0 +0.46%、Q −0.15%、gain −0.24%）；C3 MC 86.67%（最敏感 C2），±2% C0G 复验 100% | 3/3 约束通过；`test_w4` 7 项通过 |
 | W5 回写/复验/回滚 | 审批 → 回写 Value → 重导网表复验偏差 0.00e+00；故意改坏 R5 自动回滚（checksum 一致）；YAML 流程 4 条 | `test_w5` 9 项通过 |
-| W6 一键复现与多模型 | `scripts/reproduce.py --tests` 19/19；A9 工具调用矩阵 DeepSeek 2 个 API 模型 + WorkBuddy 宿主 6/6 | 复现通过；A9 仍待补 2 家厂商 key |
+| W6 一键复现与多模型 | `scripts/reproduce.py --tests` 19/19；A9 工具调用矩阵 DeepSeek 2 个 API 模型 + WorkBuddy 宿主 6/6；M9 设计层 4 家厂商 8/16（2026-12-29） | 复现通过；A9 设计层 4 家已实测，归档见 `docs/a9_results/` |
 
 ## 需求 → 技术报告 → PCB：Web Agent（2026-12-28）
 
@@ -455,12 +457,12 @@ web\start_services_silent.vbs                  # 静默启动 MCP 桥接(:8766) 
 - **下单前 DFM 自检**：18 项确定性规则（默认嘉立创 1–2 层标准 + IPC-2221/2222 基线）：Gerber 层齐全、BOM 逐行位号/封装/料号、positions.csv、BOM↔坐标位号一致、netlist、板框尺寸、最小线宽、过孔孔径/环宽、插件孔径、铜皮/焊盘到板边距离、贴片角度、GND 铺铜、安装孔、丝印说明、工艺假设；**丝印压焊盘用 Gerber 重叠检测**（`silkcheck.py` 解析 GTO/GBO vs GTS/GBS 开窗，容差 `silk_tol_mm`，超阈值 warn/fail 由 `silk_overlap_fail` 定；位号文字仍无法通过 API 自动挪位，需人工复核）；铜皮到板边距离按矩形板框近似；未做阻焊桥/阻抗/层叠/拼板检查；规则阈值可在 `dfm.DEFAULT_RULES` 调整。
 - **设计层硬约束**：封装优先 0603/0805（非常用封装提醒）、器件数 >25 提醒、面积预算（默认 300 mm²，可解析「面积不超过 N mm²」）、电源轨电容耐压 ≥2×供电电压（依赖 LLM 填 `rating`，缺省/不足提醒）、custom 必须给可搜索料号；BOM 成本：设计完成后经 JLCPCB 公共件价接口查立创实时单价（1–999 档，USD×7.2 折算；缓存 `runs/cache/lcsc_prices.json` 7 天，失败/离线回退经验单价表；部分料号未命中时混算并注明；不查库存/替代料，基础库判断依赖 `JLCPCB Part Class`）；电阻按封装额定功耗（0603 0.1 W / 0805 0.125 W / 1206 0.25 W…，可用 `rating` 覆盖）按 V²/R 做 50% 降额提醒（按整轨电压保守估）；支持“成本≤N元”预算提示。
 - **Web Agent**：需本机运行（`lceda-pro` + `ngspice`）；LLM key 放 `config.local.json` 的 `llm` 段（优先）或环境变量（`DEEPSEEK_API_KEY` 等）；未配置 key 时自由设计会报错（仅 `--design off` 规则解析不依赖 LLM）；`web/server.py` 只监听 `127.0.0.1`；Web 历史默认只展开最新版，旧版在下方「历史版本」组两级展开，**无滚轮切换**。
-- **多模型（A9/M9）**：A9 工具调用矩阵目前仅 DeepSeek 1/3 家厂商（2 个 API 模型 + WorkBuddy 宿主 6/6），待补 Qwen/GLM/Kimi/OpenAI 等 ≥2 家 key；M9 设计层对比脚手架 `scripts/model_compare.py` 已就绪（`config.models.example.json` → `config.models.json`，已 gitignore），待用户填 key 执行。
+- **多模型（A9/M9）**：**设计层多厂商实测已完成 4 家**（2026-12-29：Kimi `kimi-k3.1-pro` 3/4、DeepSeek `deepseek-v4-pro` 2/4、MiniMax `MiniMax-M4` 2/4、腾讯混元 `hy4` 1/4；同一版本、同一组 4 条自由设计需求，合计 8/16，JSON/Schema 16/16），方法与阻塞厂商见 `docs/MODEL_MATRIX.md`，原始响应归档 `docs/a9_results/20261229/`。A9 工具调用矩阵另有 DeepSeek 2 个 API 模型 + WorkBuddy 宿主 6/6；千问/智谱/火山/百度/阶跃/LongCat 因账号权限、余额或无 Key 未计入成绩。
 - **回写只改器件 `Value`**（原理图/仿真值），BOM 里的 `Supplier Part`（立创料号）仍是原器件料号；真实下单前需把料号也换成同阻值的 E96 料号——列为后续改进。
 - **C3 复验用的 ±2% C0G 为建议规格**（库里 C6476431 为 ±2% 1 nF，C3 现用 C17428932 为 ±5% 10 nF，采购时需换 ±2% 10 nF 或按实测容差）。
 - `sim_ac.cir` / `sim_tran.cir` 里的 `.include` 是生成时的绝对路径，换机器/换目录后需重新执行 `spice` / `sim` 生成；仓库里的 `cases/<id>/project/` 是基线镜像，回写后的工程在 LCEDA 项目目录（`~/Documents/LCEDA-Pro/projects/`），需要基线时用 `build --rebuild <case>` 重建。
-- 依赖：W3 起需要 `numpy`；W4 优化器优先 `scipy`（缺失时退回模式搜索）；W5 流程需要 `PyYAML`；`scripts/model_matrix.py` / `model_compare.py` 需要厂商 API key（OpenAI 兼容接口）。
-- **比赛待办**：A9 补 2 家厂商 key；A10 演示视频与最终提交（README/验收表/架构图/复现说明/矩阵已完成）。
+- **依赖与复现**：完整依赖清单、实测版本与可选组件见 [`docs/DEPENDENCIES.md`](docs/DEPENDENCIES.md)；Python 依赖一键安装 `pip install -r requirements.txt`（`numpy` / `scipy` / `matplotlib` / `PyYAML` / `requests` / `shapely`）。离线复现与 `tests/` 只需 Python + ngspice，不需要 LCEDA、不需要联网、不需要任何 API Key；`scripts/model_matrix.py` / `model_compare.py` 与 Web Agent 自由设计才需要厂商 API key（OpenAI 兼容接口，DeepSeek 等）。`scripts/mcp_http.py` 的 27 个 KiCad/工作室工具来自仓库外的 `../multism新工作室/mcp_server.py`（可选，缺失时只提供仓库自带的 16 个立创EDA工具）。
+- **比赛待办**：A10 演示视频与最终提交（README/验收表/架构图/复现说明/矩阵已完成）。
 
 ## 交接材料（新 AI 必读）
 

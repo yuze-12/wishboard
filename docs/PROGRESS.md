@@ -623,3 +623,8 @@ ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通
 - 6 条均为模板缓存命中（`design_iterations=0`）：旧模板 `estimate` 无 `rail_currents_a` → 电源线宽按旧逻辑回退 24 mil（DRC 全过）；实时价/按电流线宽仅在新设计链路生效（见连接器实机 run：12 mil + 实时价 10/10）。已知限制已记入 IMPROVEMENTS。
 - 顺带修复：PCB 早期失败（板框 None）时 `report.render` 第 8 节 `.get('board', {})` 抛 AttributeError 导致 `final_report` 整步失败；改为 `(board or {})` 并在报告里写明 `失败原因：<error>`；`do_final` 仅在真正出板（有板框/已通过）时才 `pack_fab` + DFM，避免把空 `fab/` 当成品打包。
 - A9：`config.models.json` 不存在，`model_compare.py --dry-run` 提示先复制 `config.models.example.json` 填模型/Key；需用户补第二家及更多厂商 API key 后才能跑多模型对比。
+
+### v0.9.3 A9 多厂商实测归档 + 作品依赖/复现说明（2026-12-29，接手后第四轮）
+- **4 家厂商设计层实测**：在同一版本、同一 `designflow.SYSTEM_PROMPT`、同一组 4 条自由设计需求下完成：Kimi `kimi-k3.1-pro` 3/4、DeepSeek `deepseek-v4-pro` 2/4、MiniMax `MiniMax-M4` 2/4、腾讯混元 `hy4` 1/4；合计一次仿真通过 8/16，JSON/Schema 合法 16/16；原始响应、重打分记录与 summary 归档到 `docs/a9_results/20261229/`，方法与阻塞厂商（千问、智谱、火山、百度、阶跃、LongCat）写入 `docs/MODEL_MATRIX.md`。真实 Key 仅在本地忽略文件，未提交。
+- **文档同步**：`README.md`（验收表 A9、W6 摘要、已知限制/依赖/待办）、`docs/ACCEPTANCE.md`（A9 通过并附证据）、`docs/MODEL_MATRIX.md`、`docs/REPRODUCE.md` 更新。
+- **依赖/复现说明**：新增 `docs/DEPENDENCIES.md` 与 `requirements.txt`，明确必需/可选依赖及实测版本（Python 3.10.11、JLCEDA Pro 4.1.140、numpy/scipy/matplotlib/PyYAML/requests/shapely、ngspice）、外部程序配置（`NGSPICE` / `LCEDA_CLI` / `config.local.json`）、LLM Key 配置、无 Key 离线验证命令、可选的 `../multism新工作室` 降级说明。

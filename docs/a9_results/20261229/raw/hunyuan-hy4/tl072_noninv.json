@@ -1,0 +1,16 @@
+{
+  "content": "{\"name\":\"tl072_noninv_gain5\",\"title\":\"TL072 同相放大器（增益 5，±12V，1kHz/0.2Vp）\",\"description\":\"TL072 单位 A 构成同相放大：INP 经 10k 接输入信号（提供输入偏置电流回路并隔离源），INN 由 RF=40k 接 OUT、RG=10k 接 GND，闭环增益 1+RF/RG=5；单位 B 不连接引脚自动 NC。±12V 双电源，输入 0.2V 峰值时输出约 1.0V 峰值（2.0Vpp），远低于 TL072 在 ±12V 下的摆幅上限，不削顶。阻容尽量复用 10k/0603 料号，仅增加一个 40k 反馈电阻。\",\"requirements\":{\"gain\":\"5 @1kHz（同相，线性幅度 5）\",\"supply\":\"±12V\",\"input\":\"1kHz 正弦，0.2V 峰值（0.4Vpp）\",\"output\":\"约 1.0V 峰值 / 2.0Vpp，不削顶\",\"offset\":\"输出直流失调接近 0\"},\"cautions\":[\"TL072 为双运放，未用的单位 B 引脚保持 NC，不要悬空接入网络\",\"RIN=10k 与 RG=10k 复用同一 0603 料号，减少 BOM 行数\",\"±12V 供电建议在 PCB 上靠近 U1 的 8/4 脚各放 100nF 去耦到 GND（仿真不占器件，建图时可按需补）\",\"输出峰值约 1V，clip_frac 按 ±10.5V 轨限检查，余量充足\",\"同相端不可直接悬空；反相端必须有完整 OUT→RF→INN→RG→GND 负反馈\"],\"parts\":[{\"ref\":\"U1\",\"kind\":\"opamp_dual\",\"value\":\"TL072\"},{\"ref\":\"RIN\",\"kind\":\"R\",\"value\":\"10k\",\"package\":\"0603\"},{\"ref\":\"RG\",\"kind\":\"R\",\"value\":\"10k\",\"package\":\"0603\"},{\"ref\":\"RF\",\"kind\":\"R\",\"value\":\"40k\",\"package\":\"0603\"},{\"ref\":\"RL\",\"kind\":\"R\",\"value\":\"10k\",\"package\":\"0603\"}],\"nets\":{\"U1\":{\"1\":\"OUT\",\"2\":\"INN\",\"3\":\"INP\",\"8\":\"VCC\",\"4\":\"VEE\"},\"RIN\":{\"1\":\"IN\",\"2\":\"INP\"},\"RG\":{\"1\":\"INN\",\"2\":\"GND\"},\"RF\":{\"1\":\"INN\",\"2\":\"OUT\"},\"RL\":{\"1\":\"OUT\",\"2\":\"GND\"}},\"sources\":[{\"ref\":\"VCC\",\"pos\":\"VCC\",\"neg\":\"0\",\"spec\":\"DC 12\"},{\"ref\":\"VEE\",\"pos\":\"VEE\",\"neg\":\"0\",\"spec\":\"DC -12\"},{\"ref\":\"VIN\",\"pos\":\"IN\",\"neg\":\"0\",\"spec\":\"DC 0 AC 1 SIN(0 0.2 1k)\"}],\"analyses\":[\"ac\",\"tran\"],\"measures\":{\"gain_1k\":{\"analysis\":\"ac\",\"vector\":\"OUT\",\"fn\":\"gain_at\",\"freq\":1000},\"phase_1k\":{\"analysis\":\"ac\",\"vector\":\"OUT\",\"fn\":\"phase_at\",\"freq\":1000},\"vout_pp\":{\"analysis\":\"tran\",\"vector\":\"OUT\",\"fn\":\"pp\",\"window\":[0.001,0.003]},\"vout_mean\":{\"analysis\":\"tran\",\"vector\":\"OUT\",\"fn\":\"mean\",\"window\":[0.001,0.003]},\"vout_max\":{\"analysis\":\"tran\",\"vector\":\"OUT\",\"fn\":\"max\",\"window\":[0.001,0.003]},\"vout_min\":{\"analysis\":\"tran\",\"vector\":\"OUT\",\"fn\":\"min\",\"window\":[0.001,0.003]},\"clip\":{\"analysis\":\"tran\",\"vector\":\"OUT\",\"fn\":\"clip_frac\",\"level\":10.5,\"window\":[0.001,0.003]}},\"constraints\":[\"abs(gain_1k - 5) < 0.1\",\"abs(phase_1k) <= 5\",\"vout_pp >= 1.9 and vout_pp <= 2.1\",\"abs(vout_mean) <= 0.05\",\"vout_max <= 10.5 and vout_min >= -10.5\",\"clip <= 0.0\"]}",
+  "reasoning_content": "",
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 2913,
+    "completion_tokens": 968,
+    "total_tokens": 3881,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    }
+  }
+}
