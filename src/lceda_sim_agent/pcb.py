@@ -245,7 +245,9 @@ def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Opti
                      auto_footprint: bool = True, default_package: str = "0603",
                      footprint_map: Optional[Dict[str, str]] = None,
                      route_rules: Optional[Dict[str, Any]] = None, route_retries: int = 3,
-                     layout_rules: bool = True, log=print) -> Dict[str, Any]:
+                     layout_rules: bool = True, locked_positions: Optional[Dict[str, Any]] = None,
+                     mounting_holes: bool = True, mounting_hole_mm: float = 3.0,
+                     mounting_inset_mm: float = 2.5, log=print) -> Dict[str, Any]:
     """Generic PCB pipeline for ANY JLCEDA Pro project (no case.json / board layout needed).
 
     auto footprint -> sync schematic -> auto layout (LCEDA engine) -> board outline from component
@@ -318,7 +320,8 @@ def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Opti
                 "min_w_mil": round(float(min_w_mm) * 1000.0 / 25.4, 1),
                 "min_h_mil": round(float(min_h_mm) * 1000.0 / 25.4, 1),
                 "layout": (layout != "none"), "replace_outline": bool(replace_outline),
-                "spread": float(spread), "layout_rules": bool(layout_rules)}
+                "spread": float(spread), "layout_rules": bool(layout_rules),
+                "locked": locked_positions or {}}
         if width_mm:
             args["width_mil"] = round(float(width_mm) * 1000.0 / 25.4, 1)
         if height_mm:
@@ -346,6 +349,8 @@ def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Opti
                 args_i = dict(args)
                 args_i["spread"] = rs
                 args_i["layout_rules"] = use_rules
+                if not use_rules:
+                    args_i["locked"] = {}   # final fallback: free re-layout without locked positions
                 auto_i = lc.invoke_file(sid, "pcb_auto.js", args_i, timeout_ms=240000)
                 route_i = lc.invoke_file(sid, "pcb_route.js", rargs, timeout_ms=(int(timeout_s) + 120) * 1000)
                 attempts.append({"spread": rs, "layout_rules": use_rules,
@@ -365,6 +370,18 @@ def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Opti
         res["drc_passed"] = bool(best["route"].get("drc_passed"))
         log(f"[route] selected spread={best['spread']} drc_passed={res['drc_passed']} "
             f"drc_total={best['route'].get('drc_total')}")
+        # optional NPTH mounting holes at free corners (DRC-checked, rolled back on failure)
+        if mounting_holes and res["drc_passed"]:
+            try:
+                mh = lc.invoke_file(sid, "pcb_mounting_holes.js",
+                                    {"hole_mm": float(mounting_hole_mm), "inset_mm": float(mounting_inset_mm)},
+                                    timeout_ms=120000)
+                res["stages"]["mounting_holes"] = mh
+                created = mh.get("created") or []
+                log(f"[mounting_holes] created={len(created)} skipped={mh.get('skipped')} drc_after={mh.get('drc_after')}")
+            except Exception as e:  # noqa: BLE001
+                res["stages"]["mounting_holes"] = {"error": f"{type(e).__name__}: {e}"}
+                log("[mounting_holes] skipped: " + res["stages"]["mounting_holes"]["error"])
         log("[export] gerber / BOM / pick&place / screenshot ...")
         exp = lc.invoke_file(sid, "pcb_export.js", {"out_dir": out_dir.replace("\\", "/"), "name": name,
                                                     "step": bool(step)}, timeout_ms=300000)

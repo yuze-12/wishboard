@@ -63,7 +63,10 @@ def run_one(item: Dict[str, str], approve: bool, timeout: int) -> Dict[str, Any]
         rec["template_used"] = res.get("template_used")
         rec["template_saved"] = res.get("template_saved")
         design = res.get("design") or {}
-        rec["design_iterations"] = len(design.get("iterations") or []) if isinstance(design, dict) else None
+        iters = res.get("design_iterations")
+        if iters is None:
+            iters = len(design.get("iterations") or []) if isinstance(design, dict) else 0
+        rec["design_iterations"] = iters
         rec["seconds_design"] = (res.get("steps") or {}).get("design", {}).get("seconds")
         rec["seconds_total"] = round(time.time() - t0, 1)
         pcb = res.get("pcb") or {}
@@ -134,6 +137,7 @@ def main() -> int:
     ap.add_argument("--only", default=None, help="comma separated corpus indexes, e.g. 0,2")
     ap.add_argument("--no-approve", action="store_true", help="stop at waiting_approval (no PCB)")
     ap.add_argument("--timeout", type=int, default=900, help="per-case timeout seconds")
+    ap.add_argument("--merge", action="store_true", help="merge with existing summary.json rows (keep other ids)")
     args = ap.parse_args()
     if args.list:
         for i, it in enumerate(CORPUS):
@@ -145,6 +149,13 @@ def main() -> int:
         idxs = [int(x) for x in args.only.split(",") if x.strip().isdigit()]
     os.makedirs(OUT_DIR, exist_ok=True)
     rows: List[Dict[str, Any]] = []
+    if args.merge and os.path.isfile(os.path.join(OUT_DIR, "summary.json")):
+        try:
+            with open(os.path.join(OUT_DIR, "summary.json"), encoding="utf-8") as f:
+                old = json.load(f)
+            rows = [r for r in (old.get("rows") or []) if r.get("id") not in {CORPUS[i]["id"] for i in idxs}]
+        except Exception:  # noqa: BLE001
+            rows = []
     for i in idxs:
         it = CORPUS[i]
         print(f"[{i}/{len(CORPUS)}] {it['id']} · {it['tag']} ...", flush=True)
@@ -156,6 +167,8 @@ def main() -> int:
         dump = os.path.join(OUT_DIR, "summary.json")
         with open(dump, "w", encoding="utf-8") as f:
             json.dump(summarize(rows), f, ensure_ascii=False, indent=2)
+    order = {it["id"]: i for i, it in enumerate(CORPUS)}
+    rows.sort(key=lambda r: order.get(r.get("id"), 999))
     sm = summarize(rows)
     with open(os.path.join(OUT_DIR, "summary.json"), "w", encoding="utf-8") as f:
         json.dump(sm, f, ensure_ascii=False, indent=2)

@@ -320,6 +320,7 @@ def run_agent(requirement: str, cases_dir: str, runs_dir: str, case_hint: Option
                               "description": d.get("description"), "topology": "",
                               "cautions": cautions, "spec_path": d["spec_path"],
                               "opt_spec_path": None, "designed": True, "design": d,
+                              "design_iterations": len(d.get("iterations") or []),
                               "template_used": used_tpl, "design_cache_score": sc})
                 _save(run_dir, state)
                 return {"case": d["case"], "title": d["title"],
@@ -473,7 +474,7 @@ def _public(state: Dict[str, Any]) -> Dict[str, Any]:
     keys = ("run_id", "status", "pending", "requirement", "case", "template", "title", "model", "source",
             "params", "description", "topology", "cautions", "optimized", "steps", "base", "after", "opt",
             "verify", "pcb", "dfm", "report_md", "assets", "error", "dir", "started", "designed",
-            "template_used", "template_saved", "design_cache_score")
+            "design_iterations", "template_used", "template_saved", "design_cache_score")
     out = {k: state.get(k) for k in keys}
     if isinstance(out.get("opt"), dict) and "trace" in out["opt"]:
         out["opt"] = {k: v for k, v in out["opt"].items() if k != "trace"}
@@ -640,7 +641,27 @@ def resume_agent(run_id: str, cases_dir: str, runs_dir: str, approve: bool = Tru
             if not case.get("board"):
                 # generic PCB pipeline (auto footprint / layout / board outline / route / DRC / Gerber)
                 out_dir = os.path.join(runs_dir, "pcb", f"{state['run_id']}_pcb")
-                gres = pcbmod.pcb_from_project(ap.eprj_path(case), out_dir=out_dir, log=lambda *a, **k: None)
+                layout_path = os.path.join(cases_dir, state["case"], "layout.json")
+                locked = None
+                if os.path.isfile(layout_path):
+                    try:
+                        with open(layout_path, encoding="utf-8") as f:
+                            lj = json.load(f)
+                        locked = lj.get("positions") or None
+                    except Exception:  # noqa: BLE001
+                        locked = None
+                gres = pcbmod.pcb_from_project(ap.eprj_path(case), out_dir=out_dir, log=lambda *a, **k: None,
+                                               locked_positions=locked)
+                if gres.get("passed") and (gres.get("inspect") or {}).get("components"):
+                    try:
+                        dump_json(layout_path, {
+                            "case": state["case"], "board": gres.get("board"),
+                            "positions": {c["ref"]: {"x": c["x"], "y": c["y"], "rotation": c["rotation"],
+                                                      "layer": c["layer"]}
+                                          for c in gres["inspect"]["components"] if c.get("ref")},
+                        })
+                    except Exception as e:  # noqa: BLE001
+                        _event(run_dir, {"type": "log", "step": "pcb", "message": f"layout save skipped: {e}"})
                 png_src = os.path.join(out_dir, "pcb.png")
                 board_png = None
                 if os.path.isfile(png_src):
@@ -661,6 +682,8 @@ def resume_agent(run_id: str, cases_dir: str, runs_dir: str, approve: bool = Tru
                        "inspect": gres.get("inspect"),
                        "attempts": (gres.get("stages") or {}).get("attempts"),
                        "layout_rules": (auto.get("layout_rules") or {}),
+                       "mounting_holes": (gres.get("stages") or {}).get("mounting_holes"),
+                       "layout_locked": bool(locked),
                        "footprint": {"assigned": fp.get("assigned") or [], "kept": fp.get("kept"),
                                      "unresolved": fp.get("unresolved") or [], "failed": fp.get("failed") or [],
                                      "error": fp.get("error")}}

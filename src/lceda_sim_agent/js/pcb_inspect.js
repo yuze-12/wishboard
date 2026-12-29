@@ -107,8 +107,11 @@ try {
     const w = Number(shape[1] || 0), h = Number(shape[2] || 0);
     const holeRaw = p.getState_Hole ? p.getState_Hole() : null;
     let hole = null;
-    if (Array.isArray(holeRaw)) hole = Number(holeRaw[0] || 0) || null;
-    else if (typeof holeRaw === 'number') hole = holeRaw;
+    if (Array.isArray(holeRaw)) {
+      // hole format: ['ROUND', diameter] (or ['SLOT', w, h])
+      const nums = holeRaw.filter(v => typeof v === 'number' || (typeof v === 'string' && /^\d+(\.\d+)?$/.test(v)));
+      hole = nums.length ? Number(nums[0]) || null : null;
+    } else if (typeof holeRaw === 'number') hole = holeRaw;
     else if (holeRaw && typeof holeRaw === 'object') hole = Number(holeRaw.diameter || holeRaw.size || 0) || null;
     const item = {
       id: pid, ref: refOfPad(pid), num: p.getState_PadNumber() || '',

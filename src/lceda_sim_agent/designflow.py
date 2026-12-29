@@ -35,6 +35,7 @@ from .util import dump_json
 KNOWN_OPAMPS = {
     "NE5532": {"lcsc": "C7426", "mpn": "NE5532", "footprint": "SOIC-8", "kind": "opamp_dual"},
     "TL072": {"lcsc": "C529228", "mpn": "TL072", "footprint": "SOP-8", "kind": "opamp_dual"},
+    "OP07": {"lcsc": "C4368533", "mpn": "OP07CCSA", "footprint": "SOIC-8", "kind": "opamp_single"},
 }
 
 EXAMPLE = {
@@ -82,7 +83,9 @@ SYSTEM_PROMPT = """你是资深模拟电路设计工程师，要把用户的自�
 {{name, title, description, requirements, cautions, parts, nets, sources, analyses, measures, constraints, models?}}
 
 一、parts（器件清单）
-- 每个器件：{{"ref","kind","value","package"?,"lcsc"?,"search"?,"model"?}}
+- 每个器件：{{"ref","kind","value","package"?,"lcsc"?,"search"?,"model"?,"rating"?}}
+- 降额与成本：电容请带 "rating"（耐压，如 "25V"），接电源轨的电容耐压至少取供电电压的 2 倍（如 ±12V → ≥25V，5V → ≥16V）；
+  电阻/电容优先用 0603/0805 常用封装并尽量复用同一料号；控制器件总数与总面积（能合并就合并，避免无谓堆料）。
 - 已验证可直接仿真的器件（推荐）：
   * kind "R"/"C"/"L"：value 用 10k / 4.7k / 100nF / 10nF / 10uH 等（不带 Ω/F/H 后缀也可），package 默认 "0603"；
     值尽量取 E24/E96 标准值（立创库能搜到）；理论算出 7.96nF 这类非标值时，改用 8.2nF 或用两个标准值并联/串联，不要直接写非标值；
@@ -106,11 +109,16 @@ SYSTEM_PROMPT = """你是资深模拟电路设计工程师，要把用户的自�
   - 单电源设计就用一个 VCC 源 + 偏置网络（如 VCC/2 分压）；注意直流工作点：输入信号源 DC 为 0，
     反相/同相输入一般要经隔直电容耦合到偏置点，反馈网络接输出到反相端，否则输入直流 0 会通过电阻把输出拉到饱和；
     仿真后务必检查 vout_mean 是否等于期望静态工作点。
+  - 多级放大 / 同相放大：每一级运放都必须有完整的负反馈网络（OUT→Rf→INN，INN→Rg→GND 或隔直），
+    增益 = 1 + Rf/Rg（同相）或 -Rf/Rg（反相）；双电源时同相端经电阻接 GND 即可，反相端不能悬空；
+    级间必须连接：后级同相输入端要接到前级输出（如第一级 OUT=MID → 第二级 INP=MID），每级输入不能只接一个到地的偏置电阻；
+    不要用正反馈或开环接法，否则输出会饱和在电源轨（vout_pp≈0、gain≈0）或恒为 0。
 
 四、analyses / measures / constraints
 - analyses: ["ac","tran"]（可只用一个）。
 - measures: 指标名 → {{"analysis","vector","fn",...参数}}；vector 写节点名（如 "OUT"，会自动加 v()）。
   可用 fn：AC: gain_at{{freq}}(线性幅度), db_at{{freq}}, phase_at{{freq}}, peak_gain/peak_db/peak_freq/fc_3db/bw3db{{band:[lo,hi]}}, value_at{{freq}}；
+  注意：gain_at / peak_gain 返回的是**线性幅度（恒为正）**，反相放大 -10 倍时 gain_1k ≈ +10；约束应写 abs(gain_1k - 10) < 0.5（不要写 gain_1k < -9 或 abs(gain_1k + 10)），反相可用 phase_at 接近 ±180° 单独约束（可选）。
   TRAN: value_at{{t}}, mean, rms, pp, amplitude, min, max, clip_frac{{level}}, 可选 window:[t0,t1]（默认最后 20%）。
   clip_frac 的 level 取输出轨限（±12V 运放取 10.5，单电源 5V 运放取 3.5）。
   注意：TRAN 的 window 必须覆盖整数个信号周期（1kHz → window 取 [0.001,0.003] 等 1ms 的整数倍），否则 mean/rms 会混入半周期残余造成假失调。
@@ -251,7 +259,7 @@ def _sanitize(obj: Dict[str, Any], requirement: str) -> Dict[str, Any]:
             if not q.get("search") and not q.get("lcsc"):
                 warns.append(f"{ref}: custom 器件未给 search 搜索词，可能无法匹配立创料号")
         out_parts.append(q)
-    if len(out_parts) > 30:
+    if len(out_parts) > 25:
         warns.append(f"器件总数 {len(out_parts)} 个偏多（成本/面积/焊接复杂度），建议精简")
     obj["parts"] = out_parts
     obj["design_warnings"] = warns
@@ -319,6 +327,57 @@ def _sanitize(obj: Dict[str, Any], requirement: str) -> Dict[str, Any]:
         dm[p["ref"]] = {"model": str(m["model"]), "pins": [str(x) for x in m["pins"]], "text": str(m["text"])}
     obj["device_models"] = dm
     obj["_requirement"] = requirement
+
+    # ---- budget & derating estimates (M7) ----
+    pkg_area = {"0201": 0.6, "0402": 1.0, "0603": 1.6, "0805": 2.5, "1206": 4.0, "1210": 6.0,
+                "SOT-23": 6.0, "SOD-123": 3.0, "SOIC-8": 25.0, "SOP-8": 25.0, "DIP-8": 50.0,
+                "SOIC-14": 40.0, "SOIC-16": 45.0}
+    area = 0.0
+    for p in out_parts:
+        if p["kind"] in ("R", "C", "L"):
+            area += pkg_area.get(str(p.get("package") or "0603").upper().replace(" ", ""), 2.0)
+        elif p["kind"] in ("opamp_dual", "opamp_single"):
+            area += 25.0
+        else:
+            area += 20.0
+    budget = 300.0
+    m = re.search(r"(?:面积|板面积|尺寸)[^0-9]{0,8}(\d+(?:\.\d+)?)\s*(?:mm2|mm²|平方毫米)", requirement or "", re.I)
+    if m:
+        try:
+            budget = float(m.group(1))
+        except Exception:  # noqa: BLE001
+            pass
+    if area > budget:
+        warns.append(f"预估器件总面积约 {area:.0f} mm²，超过预算 {budget:g} mm²（建议精简器件或改用更小封装）")
+    # supply rails from DC sources
+    rails: Dict[str, float] = {}
+    for s in out_src:
+        mm = re.search(r"\bDC\s*(-?\d+(?:\.\d+)?)", s.get("spec") or "", re.I)
+        if mm:
+            v = abs(float(mm.group(1)))
+            if v >= 1.5:
+                rails[s["pos"]] = max(rails.get(s["pos"], 0.0), v)
+                if s.get("neg") and s["neg"] != "0":
+                    rails[s["neg"]] = max(rails.get(s["neg"], 0.0), v)
+    vmax = max(rails.values()) if rails else 0.0
+    if vmax > 0:
+        for p in out_parts:
+            if p["kind"] != "C":
+                continue
+            nets = set((out_nets.get(p["ref"]) or {}).values())
+            on_rail = any(n in rails for n in nets)
+            if not on_rail:
+                continue
+            rating = str(p.get("rating") or "").strip()
+            rm = re.search(r"(\d+(?:\.\d+)?)\s*V", rating, re.I)
+            if rm:
+                rv = float(rm.group(1))
+                if rv < 2.0 * vmax - 1e-6:
+                    warns.append(f"{p['ref']}（{p['value']}）耐压 {rv:g}V 不足：电源轨 {vmax:g}V 建议 ≥ {2 * vmax:g}V")
+            else:
+                warns.append(f"{p['ref']}（{p['value']}）接电源轨但未标注耐压 rating（建议 ≥ {2 * vmax:g}V）")
+    obj["estimate"] = {"parts": len(out_parts), "area_mm2": round(area, 1), "area_budget_mm2": budget,
+                       "supply_v": vmax}
     return obj
 
 
@@ -574,10 +633,115 @@ def _diagnose_hints(metrics: Dict[str, Any], constraints: List[Dict[str, Any]]) 
     if any("gain" in e for e in failed) and isinstance(g1, (int, float)) and abs(g1) < 0.1:
         hints.append("增益接近 0 通常是输出已饱和或输入被直流通路拉死：检查隔直电容是否串联在信号路径、"
                      "反馈电阻是否接在 INN→OUT、同相端偏置是否正确。")
+    vpp = metrics.get("vout_pp")
+    if isinstance(vm, (int, float)) and isinstance(vpp, (int, float)) and abs(vm) > 1.0 and abs(vpp) < 1e-3:
+        hints.append(f"输出恒定在 {vm:.2f} V（交流幅度≈0），运放已直流饱和：逐级检查负反馈网络——每级都必须是 OUT→Rf→INN、"
+                     "INN→Rg→GND（或隔直）构成负反馈，增益=1+Rf/Rg（同相）或 -Rf/Rg（反相）；"
+                     "双电源时同相端经电阻接 GND 即可，反相端不要悬空；确认反馈电阻确实接到输出端而不是接到电源/地。")
+    if isinstance(vm, (int, float)) and isinstance(vpp, (int, float)) and abs(vm) <= 1.0 and abs(vpp) < 1e-3:
+        hints.append("输出恒为 0（无交流信号）：信号链断开——多级电路的后级同相输入端必须接到前级输出（如 MID→INP2），"
+                     "不能只接一个到地的偏置电阻；确认输入源 IN 经电阻/隔直接到第一级输入，反馈分压接地端正确。")
+    if any(("mean" in e or "offset" in e) for e in failed) and isinstance(vpp, (int, float)) and vpp > 0.01:
+        hints.append("vout_mean 超限但输出有交流信号：多半是 TRAN 平均窗口未覆盖整数个信号周期，或隔直电容 RC 时间常数太大导致瞬态未稳定。"
+                     "窗口长度取 k/f_signal（如 1kHz 取 [0.001,0.003]，650Hz 取 2 个周期 [0.001,0.004077]）；"
+                     "隔直电容取小一些（如 100nF×10k=1ms），必要时用 tran_cmd 延长仿真（如 'tran 1u 50m'）并把窗口移到后段。")
+    if any(("fc" in e or "3db" in e or "cutoff" in e or "bw" in e or "band" in e) for e in failed):
+        hints.append("截止频率/带宽不达标：一阶 RC 截止频率 f_c = 1/(2πRC)；Sallen-Key 二阶 f_c = 1/(2π√(R1·R2·C1·C2))（C1 为反馈电容 N1→OUT，C2 为对地电容 INP→GND），"
+                     "且 Q = √(R1R2C1C2)/(C2(R1+R2))；增益 1、等值 R 时要平坦（Butterworth）应取 C1≈2·C2（Q≈0.707），若 C1≈C2 则 Q≈0.5 会过阻尼使 -3dB 频率偏低。"
+                     "调整方法：按 目标fc/当前fc 的比例同时缩放 C1、C2（当前 fc 偏高就增大电容，偏低就减小电容），并保持 C1≈2·C2。"
+                     "例：目标 650Hz、R=10k、C1≈2C2 → C2≈17nF、C1≈34nF（可取 C1=33n、C2=18n 或 C1=22n、C2=10n 得 fc≈665Hz）。")
+    # sign / magnitude sanity for gain constraints
+    if any("gain" in e for e in failed) and isinstance(g1, (int, float)) and g1 > 0.1:
+        hints.append("增益约束检查：gain_at 返回正幅度（反相放大 -10 倍实测也是 +10），请确认约束写的是 abs(gain_1k - 目标绝对值)，"
+                     "不要写成 gain_1k < 0 或 abs(gain_1k + 10)。")
+    if any(("vout_pp" in e or "pp" in e) for e in failed) and isinstance(vpp, (int, float)):
+        hints.append("vout_pp 不达标：先确认约束是否把截止频率处（-3dB，增益≈0.707）的输出当成通带幅度了——"
+                     "如输入 0.5V 峰值、fc=650Hz 时输出峰峰值约 0.5×0.707×2≈0.707V，vout_pp 约束应写 0.6–0.8 而不是 0.9–1.1；"
+                     "通带增益 1 应约束低频 gain_100≈1；或者把 TRAN 输入测试频率放到通带内（如 100Hz）再约束 vout_pp≈2×输入峰值。")
     return hints
 
 
-def _feedback(it: int, metrics: Dict[str, Any], constraints: List[Dict[str, Any]], error: Optional[str]) -> str:
+def _netlist_hints(obj: Dict[str, Any]) -> List[str]:
+    """Structural hints from the design's own nets (e.g. a multi-stage op-amp whose 2nd input is not driven)."""
+    hints: List[str] = []
+    nets = obj.get("nets") or {}
+    parts = {p["ref"]: p for p in (obj.get("parts") or []) if isinstance(p, dict) and p.get("ref")}
+    # net -> list of (ref, pin)
+    conns: Dict[str, List[Tuple[str, str]]] = {}
+    for ref, pins in nets.items():
+        if not isinstance(pins, dict):
+            continue
+        for pin, net in pins.items():
+            if net:
+                conns.setdefault(str(net), []).append((str(ref), str(pin)))
+    # shorted / half-connected two-pin parts
+    for ref, p in parts.items():
+        if p.get("kind") not in ("R", "C", "L"):
+            continue
+        pins = nets.get(ref) or {}
+        a, b = pins.get("1"), pins.get("2")
+        if a and b and a == b:
+            hints.append(f"结构检查：{ref}（{p.get('value')}）两端都接在同一个网络 {a}，相当于被短路。"
+                         "请把它接到两个不同网络（如输入电阻一端接输入或隔直后节点、另一端接 INN；反馈电阻一端接 INN、一端接 OUT）。")
+        elif not (a and b):
+            hints.append(f"结构检查：{ref}（{p.get('value')}）只连接了一个引脚（{a or b or '无'}），另一个引脚悬空，请补齐两个引脚的 nets。")
+    # op-amp negative feedback missing: output and inverting input have no component path between them
+    edges: set = set()
+    for ref, p in parts.items():
+        if p.get("kind") in ("R", "C", "L"):
+            pins = nets.get(ref) or {}
+            a, b = pins.get("1"), pins.get("2")
+            if a and b and a != b:
+                edges.add(tuple(sorted((str(a), str(b)))))
+    for ref, p in parts.items():
+        pins = nets.get(ref) or {}
+        units = []
+        if p.get("kind") == "opamp_dual":
+            units = [("A", "1", "2", "3"), ("B", "7", "6", "5")]
+        elif p.get("kind") == "opamp_single":
+            units = [("", "6", "2", "3")]
+        for uname, po, pi, pp in units:
+            if not any(k in pins for k in (po, pi, pp)):
+                continue
+            out_n, inn_n = pins.get(po), pins.get(pi)
+            if not out_n or not inn_n:
+                hints.append(f"结构检查：{ref}{uname} 的输出/反相输入端没有接入网络（OUT={out_n or '未连'}，IN-={inn_n or '未连'}），"
+                             "请补齐：OUT 接输出节点，IN- 接反馈网络（增益 1 跟随器时 IN- 直接与 OUT 同网络）。")
+                continue
+            if out_n == inn_n:
+                continue
+            if tuple(sorted((str(out_n), str(inn_n)))) in edges:
+                continue
+            hints.append(f"结构检查：{ref}{uname} 的输出（{out_n}）与反相输入端 IN-（{inn_n}）之间没有负反馈通路。"
+                         f"增益 1 的跟随器/Sallen-Key 应把 IN- 直接接到 OUT（同一网络 {out_n}）；"
+                         f"增益>1 时应在 OUT→IN- 之间接反馈电阻 Rf，并在 IN-→GND 接 Rg。")
+
+    # two-stage dual op-amp: unit B input not driven by unit A output
+    for ref, p in parts.items():
+        if p.get("kind") != "opamp_dual":
+            continue
+        pins = nets.get(ref) or {}
+        out_a, inp_b, inn_b, out_b = pins.get("1"), pins.get("5"), pins.get("6"), pins.get("7")
+        if not (out_a and inp_b and inn_b and out_b):
+            continue
+        if inp_b == out_a:
+            continue
+        # is inp_b driven by anything other than a single resistor to GND?
+        others = [(r, pn) for (r, pn) in conns.get(inp_b, []) if r != ref]
+        driven = False
+        for r, pn in others:
+            rp = nets.get(r) or {}
+            other_nets = [str(v) for k, v in rp.items() if k != pn]
+            if any(v and v.upper() not in ("GND", "0") for v in other_nets):
+                driven = True
+        if not driven:
+            hints.append(f"结构检查：{ref} 第二级的同相输入端（5 脚，当前网络 {inp_b}）只接了到地的偏置电阻，没有信号输入。"
+                         f"请把 {ref} 的 5 脚接到第一级输出网络 {out_a}；6 脚（IN-）经 Rg 接地、7 脚（OUT）经 Rf 回到 6 脚（增益=1+Rf/Rg）。")
+    return hints
+
+
+def _feedback(it: int, metrics: Dict[str, Any], constraints: List[Dict[str, Any]], error: Optional[str],
+              extra_hints: Optional[List[str]] = None) -> str:
     lines = [f"第 {it} 轮验证未通过。"]
     if error:
         lines.append("错误：" + error)
@@ -591,13 +755,15 @@ def _feedback(it: int, metrics: Dict[str, Any], constraints: List[Dict[str, Any]
         lines.append("实测指标：" + json.dumps(slim, ensure_ascii=False))
     for h in _diagnose_hints(metrics, constraints):
         lines.append("排查提示：" + h)
+    for h in (extra_hints or []):
+        lines.append("排查提示：" + h)
     lines.append("请分析原因并修正设计（可改元件值/拓扑/模型/分析设置），使全部约束通过；只输出完整的新 JSON，不要解释。")
     return "\n".join(lines)
 
 
 # --------------------------------------------------------------------------- main
 def design_case(requirement: str, cases_dir: str, runs_dir: str, run_dir: Optional[str] = None,
-                use_llm: bool = True, max_iter: int = 4, log=print,
+                use_llm: bool = True, max_iter: int = 5, log=print,
                 seed: Optional[Dict[str, Any]] = None, seed_id: Optional[str] = None) -> Dict[str, Any]:
     """Free-form design loop -> creates cases/auto_<slug>/ ready for the existing agent pipeline.
 
@@ -663,7 +829,7 @@ def design_case(requirement: str, cases_dir: str, runs_dir: str, run_dir: Option
             history.append({"i": it, "error": last_error})
             log("[design] " + last_error)
             messages.append({"role": "assistant", "content": json.dumps(obj, ensure_ascii=False)})
-            messages.append({"role": "user", "content": _feedback(it, {}, [], last_error)})
+            messages.append({"role": "user", "content": _feedback(it, {}, [], last_error, _netlist_hints(obj))})
             continue
         obj["parts"] = parts
 
@@ -744,14 +910,14 @@ def design_case(requirement: str, cases_dir: str, runs_dir: str, run_dir: Option
                 break
             log(f"[design] real-netlist check failed: {error}")
             messages.append({"role": "assistant", "content": json.dumps({k: v for k, v in obj.items() if not k.startswith("_")}, ensure_ascii=False)})
-            messages.append({"role": "user", "content": _feedback(it, metrics, cons, error)})
+            messages.append({"role": "user", "content": _feedback(it, metrics, cons, error, _netlist_hints(obj))})
             continue
 
         history.append({"i": it, "passed": npass, "total": len(cons), "all_ok": False,
                         "metrics": metrics, "constraints": cons, "error": error})
         last_error = error or "constraints not met"
         messages.append({"role": "assistant", "content": json.dumps(obj, ensure_ascii=False)})
-        messages.append({"role": "user", "content": _feedback(it, metrics, cons, error)})
+        messages.append({"role": "user", "content": _feedback(it, metrics, cons, error, _netlist_hints(obj))})
 
     if not passed or final_obj is None:
         for cid in created_dirs:
@@ -773,6 +939,7 @@ def design_case(requirement: str, cases_dir: str, runs_dir: str, run_dir: Option
         "nets": final_obj["nets"], "sources": final_obj["sources"], "measures": final_obj["measures"],
         "constraints": final_obj["constraints"], "seconds": round(time.time() - t0, 1),
         "design_warnings": final_obj.get("design_warnings") or [],
+        "estimate": final_obj.get("estimate") or {},
     }
     if run_dir:
         dump_json(os.path.join(run_dir, "design.json"), result)

@@ -433,6 +433,52 @@ class TestDfm(unittest.TestCase):
         self.assertTrue(any("0402" in w for w in ws), ws)
         self.assertTrue(any("search" in w for w in ws), ws)
 
+    def test_budget_derating_and_placement_scripts(self):
+        from lceda_sim_agent import designflow
+        obj = {"name": "demo2", "title": "demo2", "description": "", "requirements": {}, "cautions": [],
+               "parts": [{"ref": "R1", "kind": "R", "value": "10k", "package": "0603"},
+                         {"ref": "C1", "kind": "C", "value": "100nF", "package": "0603", "rating": "10V"}],
+               "nets": {"R1": {"1": "VCC", "2": "OUT"}, "C1": {"1": "VCC", "2": "GND"}},
+               "sources": [{"ref": "VCC", "pos": "VCC", "neg": "0", "spec": "DC 12"}],
+               "analyses": ["tran"], "measures": {"m": {"analysis": "tran", "fn": "mean", "vector": "OUT"}},
+               "constraints": ["abs(vcc_mean) > 0"]}
+        out = designflow._sanitize(obj, "demo2")
+        ws = out.get("design_warnings") or []
+        self.assertTrue(any("耐压" in w for w in ws), ws)
+        self.assertEqual(out["estimate"]["supply_v"], 12.0)
+        out2 = designflow._sanitize(obj, "demo2 面积不超过 2 mm²")
+        self.assertTrue(any("面积" in w for w in (out2.get("design_warnings") or [])), out2.get("design_warnings"))
+        js = open(os.path.join(ROOT, "src", "lceda_sim_agent", "js", "pcb_auto.js"), encoding="utf-8").read()
+        for needle in ("lockedRefs", "moved_connectors", "isConnector"):
+            self.assertIn(needle, js)
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, "src", "lceda_sim_agent", "js", "pcb_mounting_holes.js")))
+        import subprocess
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "model_compare.py"),
+                            "--config", os.path.join(ROOT, "config.models.example.json"), "--dry-run"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("deepseek-chat", r.stdout)
+
+    def test_diagnose_hints(self):
+        from lceda_sim_agent import designflow
+        c = [{"expr": "abs(vout_mean) <= 0.001", "passed": False}]
+        h = designflow._diagnose_hints({"vout_mean": -10.45, "vout_pp": 0, "gain_1k": 0}, c)
+        self.assertTrue(any("饱和" in x for x in h), h)
+        h2 = designflow._diagnose_hints({"vout_mean": 0.0, "vout_pp": 0, "gain_1k": 0}, c)
+        self.assertTrue(any("信号链" in x for x in h2), h2)
+        h3 = designflow._diagnose_hints({"vout_mean": -0.08, "vout_pp": 0.96, "gain_100": 1}, c)
+        self.assertTrue(any("窗口" in x for x in h3), h3)
+        c2 = [{"expr": "fc_3db >= 585 and fc_3db <= 715", "passed": False}]
+        h4 = designflow._diagnose_hints({"vout_mean": 0, "vout_pp": 1, "fc_3db": 1118}, c2)
+        self.assertTrue(any("Sallen-Key" in x for x in h4), h4)
+        obj = {"parts": [{"ref": "U1", "kind": "opamp_dual", "value": "NE5532"},
+                         {"ref": "C1", "kind": "C", "value": "100n"}],
+               "nets": {"U1": {"1": "OUT", "2": "INN", "3": "INP", "8": "VCC", "4": "VEE"},
+                        "C1": {"1": "A", "2": "A"}}}
+        h5 = designflow._netlist_hints(obj)
+        self.assertTrue(any("负反馈" in x for x in h5), h5)
+        self.assertTrue(any("短路" in x for x in h5), h5)
+
     def test_regression_script_list(self):
         import subprocess
         r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "regression.py"), "--list"],

@@ -43,7 +43,7 @@ def map_component(c: Dict[str, Any], device_models: Optional[Dict[str, Any]] = N
     fp = c.get("footprint", "") or ""
     desc = c.get("description", "") or ""
     val_raw = c.get("value", "") or ""
-    up = mpn.upper()
+    up = (mpn or val_raw).upper()
 
     item: Dict[str, Any] = {
         "ref": ref, "lcsc": lcsc, "mpn": mpn, "value_raw": val_raw,

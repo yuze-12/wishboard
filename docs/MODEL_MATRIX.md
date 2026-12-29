@@ -46,3 +46,12 @@ python scripts/model_matrix.py
 ```
 
 厂商清单与模型名在 `compat/providers.json`（OpenAI 兼容 chat completions + function calling 接口即可）。
+
+## 设计层多模型对比（M9，2026-12-29）
+
+除上面的工具调用矩阵（A9）外，新增 `scripts/model_compare.py` 用于对比各模型在**自由设计**步骤的能力：
+- 同一份 `designflow.SYSTEM_PROMPT` + 4 条需求语料（单电源反相放大、反相一阶低通、TL072 同相放大、Sallen-Key 二阶低通）；
+- 单轮设计（无重试），评分：JSON 合法 / schema 合法 / **ngspice 合成网表一次性仿真通过** / 耗时 / token 用量；不需要 LCEDA；
+- 配置：`cp config.models.example.json config.models.json` 后填入各厂商 OpenAI 兼容 `base_url` / `model` / `api_key_env`（`config.models.json` 已 gitignore）；
+- 运行：`python scripts/model_compare.py --config config.models.json --dry-run` 先核对配置，再去掉 `--dry-run` 执行；
+- 结果：`runs/model_compare/summary.{json,md}`（按一次仿真通过率排序）。

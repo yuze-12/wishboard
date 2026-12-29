@@ -76,8 +76,32 @@ if (a.layout !== false && spread > 1 && comps.length > 1) {
   spreadApplied = spread;
 }
 
+// ---- locked positions (reuse a previously validated layout, e.g. template cache)
+const locked = (a.locked && typeof a.locked === 'object') ? a.locked : {};
+const lockedRefs = new Set(Object.keys(locked));
+if (lockedRefs.size) {
+  const compsLock = await eda.pcb_PrimitiveComponent.getAll();
+  let nLocked = 0;
+  for (const c of compsLock) {
+    const ref = c.getState_Designator() || '';
+    const lp = locked[ref];
+    if (!lp || typeof lp.x !== 'number' || typeof lp.y !== 'number') continue;
+    await eda.pcb_PrimitiveComponent.modify(c.getState_PrimitiveId(), {
+      x: lp.x, y: lp.y,
+      rotation: (typeof lp.rotation === 'number' ? lp.rotation : c.getState_Rotation()),
+      layer: (lp.layer || c.getState_Layer()),
+    });
+    nLocked++;
+  }
+  if (nLocked) {
+    await eda.pcb_Document.save();
+    await new Promise(r => eda.sys_Timer.setTimeoutTimer('wl', 500, r));
+    comps = await eda.pcb_PrimitiveComponent.getAll();
+  }
+}
+
 // ---- rule-based placement refinement: decoupling / bypass caps near their IC power pin ----
-let layoutRules = { enabled: false, moved: [], skipped: [] };
+let layoutRules = { enabled: false, moved: [], moved_connectors: [], locked: Array.from(lockedRefs), skipped: [] };
 if (a.layout !== false && a.layout_rules !== false) {
   try {
     const compsNow = await eda.pcb_PrimitiveComponent.getAll();
@@ -116,10 +140,12 @@ if (a.layout !== false && a.layout_rules !== false) {
       return false;
     };
     const isGnd = (n) => /^(GND|AGND|DGND|VSS)$/i.test(n || '');
+    const isConnector = (ref) => /^(J|CN|CON|XP|HDR|XJ)\d*/i.test(ref) || /^P\d+$/i.test(ref);
     const ics = compList.filter(o => /^U/i.test(o.ref));
     const caps = compList.filter(o => /^C/i.test(o.ref) && o.pads.length === 2);
     const moved = [];
     for (const cap of caps) {
+      if (lockedRefs.has(cap.ref)) continue;
       const gndPad = cap.pads.find(p => isGnd(p.net));
       const sigPad = cap.pads.find(p => !isGnd(p.net));
       if (!gndPad || !sigPad) continue;
@@ -162,14 +188,52 @@ if (a.layout !== false && a.layout_rules !== false) {
       boxes.set(cap.ref, { x0: placed.x - capHalf, y0: placed.y - capHalf, x1: placed.x + capHalf, y1: placed.y + capHalf });
       moved.push({ ref: cap.ref, near: targetIc.ref, net: sigPad.net, from: [Math.round(cap.x), Math.round(cap.y)], to: [Math.round(placed.x), Math.round(placed.y)], old_box: oldBox });
     }
-    if (moved.length) {
+    // ---- connectors to the board edge (edge-facing placement) ----
+    const movedConnectors = [];
+    const conns = compList.filter(o => isConnector(o.ref) && !lockedRefs.has(o.ref));
+    if (conns.length) {
+      let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+      for (const o of compList) {
+        const b = boxes.get(o.ref);
+        bx0 = Math.min(bx0, b.x0); by0 = Math.min(by0, b.y0);
+        bx1 = Math.max(bx1, b.x1); by1 = Math.max(by1, b.y1);
+      }
+      for (const conn of conns) {
+        const b = boxes.get(conn.ref);
+        const bw = b.x1 - b.x0, bh = b.y1 - b.y0;
+        const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+        const dists = [
+          ['left', cx - bx0], ['right', bx1 - cx], ['bottom', cy - by0], ['top', by1 - cy],
+        ].sort((p, q) => p[1] - q[1]);
+        let placed = null, chosen = null;
+        for (const [side] of dists) {
+          for (const inset of [0, 15, 30, 50]) {
+            let nx = cx, ny = cy;
+            if (side === 'left') { nx = bx0 + bw / 2 + inset; ny = Math.min(Math.max(cy, by0 + bh / 2), by1 - bh / 2); }
+            else if (side === 'right') { nx = bx1 - bw / 2 - inset; ny = Math.min(Math.max(cy, by0 + bh / 2), by1 - bh / 2); }
+            else if (side === 'bottom') { ny = by0 + bh / 2 + inset; nx = Math.min(Math.max(cx, bx0 + bw / 2), bx1 - bw / 2); }
+            else { ny = by1 - bh / 2 - inset; nx = Math.min(Math.max(cx, bx0 + bw / 2), bx1 - bw / 2); }
+            const nb = { x0: nx - bw / 2, y0: ny - bh / 2, x1: nx + bw / 2, y1: ny + bh / 2 };
+            if (!overlaps(conn.ref, nb, 18)) { placed = { x: nx, y: ny }; chosen = side; break; }
+          }
+          if (placed) break;
+        }
+        if (!placed) { layoutRules.skipped.push(conn.ref + ': no free edge slot'); continue; }
+        await eda.pcb_PrimitiveComponent.modify(conn.c.getState_PrimitiveId(), {
+          x: placed.x, y: placed.y, rotation: conn.rot, layer: conn.layer,
+        });
+        boxes.set(conn.ref, { x0: placed.x - bw / 2, y0: placed.y - bh / 2, x1: placed.x + bw / 2, y1: placed.y + bh / 2 });
+        movedConnectors.push({ ref: conn.ref, side: chosen, from: [Math.round(conn.x), Math.round(conn.y)], to: [Math.round(placed.x), Math.round(placed.y)] });
+      }
+    }
+    if (moved.length || movedConnectors.length) {
       await eda.pcb_Document.save();
       await new Promise(r => eda.sys_Timer.setTimeoutTimer('wr', 500, r));
       comps = await eda.pcb_PrimitiveComponent.getAll();
     }
-    layoutRules = { enabled: true, moved: moved, skipped: layoutRules.skipped };
+    layoutRules = { enabled: true, moved: moved, moved_connectors: movedConnectors, locked: Array.from(lockedRefs), skipped: layoutRules.skipped };
   } catch (e) {
-    layoutRules = { enabled: true, moved: [], skipped: ['error: ' + String((e && e.message) || e)] };
+    layoutRules = { enabled: true, moved: [], moved_connectors: [], locked: Array.from(lockedRefs), skipped: ['error: ' + String((e && e.message) || e)] };
   }
 }
 

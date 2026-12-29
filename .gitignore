@@ -27,3 +27,6 @@ designs_cache/
 
 # free-form designed cases (runtime artifacts, referenced by designs_cache)
 cases/auto_*/
+
+# local multi-model comparison config (may contain API keys)
+config.models.json
