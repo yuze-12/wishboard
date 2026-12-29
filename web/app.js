@@ -4,7 +4,7 @@
   const $ = (id) => document.getElementById(id);
   const S = {
     runs: [], detail: {}, rendered: {}, active: null, busy: false, liveId: null,
-    pollTimer: null, boot: null, olderOpen: false
+    pollTimer: null, boot: null, olderOpen: false, clarify: null, clarifyBusy: false
   };
 
   const STEPS = [
@@ -451,19 +451,203 @@
     } catch (e) { /* ignore */ }
   }
 
-  /* ------------------------------------------------------------------ actions */
-  async function startRun() {
+  /* ------------------------------------------------------------------ clarification chain */
+  function clarityLabel(c) {
+    return { vague: "较模糊 · 已给出默认方案", medium: "部分明确", clear: "较明确" }[c] || "默认方案待确认";
+  }
+
+  function clarifyHTML(s) {
+    const p = s.proposal || {};
+    const sp = p.spec || {};
+    const kps = sp.key_parameters || [];
+    const assumptions = sp.assumptions || [];
+    const oos = sp.out_of_scope || [];
+    const questions = p.questions || [];
+    const kpRows = kps.map((k) => `<tr>
+        <td>${esc(k.name)}</td>
+        <td class="kp-val">${esc(k.value)}${esc(k.unit ? " " + k.unit : "")}</td>
+        <td class="kp-why">${esc(k.rationale || "")}</td>
+      </tr>`).join("");
+    const qHTML = questions.length ? `<div class="clarify-sec">
+        <div class="clarify-sec-title">需要你确认的问题（可选，直接点选项或写进修改意见）</div>
+        <div class="q-list">${questions.map((q) => `<div class="q-item">
+            <div class="q-text">${esc(q.question)}${q.default ? `<span class="q-default">默认：${esc(q.default)}</span>` : ""}</div>
+            <div class="q-opts">${(q.options || []).map((o) => `<button type="button" class="q-opt" data-q="${esc(q.question)}" data-opt="${esc(o)}">${esc(o)}</button>`).join("")}</div>
+          </div>`).join("")}</div>
+      </div>` : "";
+    return `<div class="clarify-head">
+        <div class="clarify-title">${esc(p.title || "需求细化方案")} <span class="clarify-round">第 ${s.round || 1} 轮</span></div>
+        <div class="clarify-summary">${esc(p.summary || "")} <span class="src-tag">${esc(clarityLabel(p.clarity))}</span></div>
+      </div>
+      <div class="spec-grid">
+        <div class="spec-item"><div class="spec-label">功能</div><div class="spec-val">${esc(sp.function || "—")}</div></div>
+        <div class="spec-item"><div class="spec-label">供电</div><div class="spec-val">${esc(sp.supply || "—")}</div></div>
+        <div class="spec-item"><div class="spec-label">拓扑 / 实现</div><div class="spec-val">${esc(sp.topology || "—")}</div></div>
+        <div class="spec-item"><div class="spec-label">接口</div><div class="spec-val">${esc(sp.interfaces || "—")}</div></div>
+      </div>
+      ${kpRows ? `<div class="clarify-sec">
+        <div class="clarify-sec-title">关键参数</div>
+        <table class="kp-table"><thead><tr><th>参数</th><th>取值</th><th>依据 / 说明</th></tr></thead><tbody>${kpRows}</tbody></table>
+      </div>` : ""}
+      <div class="clarify-cols">
+        ${assumptions.length ? `<div class="clarify-sec"><div class="clarify-sec-title">默认假设（不反对即按此设计）</div><ul class="clarify-list">${assumptions.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
+        ${oos.length ? `<div class="clarify-sec"><div class="clarify-sec-title">本次不包含 / 超出范围</div><ul class="clarify-list muted">${oos.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
+      </div>
+      ${qHTML}
+      <div class="clarify-sec">
+        <div class="clarify-sec-title">确认后的完整设计需求（可直接改，改完会交给后续设计流程）</div>
+        <textarea id="clarifyText" class="clarify-input" rows="4">${esc(s.proposal.refined_requirement || "")}</textarea>
+      </div>
+      <div class="clarify-sec">
+        <div class="clarify-sec-title">不满意？写下修改意见让它重新整理</div>
+        <textarea id="clarifyFeedback" class="clarify-input" rows="2" placeholder="例如：要双方向红绿灯；红灯 30 秒、绿灯 25 秒、黄灯 5 秒；供电改成 5V USB……"></textarea>
+      </div>
+      <div id="clarifyErr" class="clarify-err" hidden></div>
+      <div class="clarify-actions">
+        <button id="btnAcceptClarify" class="btn primary">规格可以，开始设计 <span class="arrow">→</span></button>
+        <button id="btnReviseClarify" class="btn ghost">按我的修改重新整理</button>
+        <button id="btnCancelClarify" class="btn ghost">取消</button>
+        <span class="hint">确认后进入：AI 自由设计 → 建图仿真 → 技术报告 → 你确认 → PCB 与制造包</span>
+      </div>`;
+  }
+
+  function clarifyError(msg) {
+    const el = $("clarifyErr");
+    if (!el) return;
+    if (!msg) { el.hidden = true; el.textContent = ""; return; }
+    el.hidden = false;
+    el.textContent = msg;
+  }
+
+  function renderClarify(opts) {
+    opts = opts || {};
+    const card = $("clarifyCard");
+    if (!card) return;
+    card.hidden = false;
+    const st = $("clarifyStatus");
+    if (st) {
+      st.textContent = S.clarifyBusy ? "整理中…" : (S.clarify && S.clarify.status === "accepted" ? "已确认" : "待确认");
+      st.className = "pill" + (S.clarifyBusy ? " warn" : (S.clarify && S.clarify.status === "accepted" ? " ok" : ""));
+    }
+    $("clarifyBody").innerHTML = clarifyHTML(S.clarify || {});
+    clarifyError("");
+    if (opts.scroll !== false && card.scrollIntoView) card.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function setClarifyLoading(text) {
+    const card = $("clarifyCard");
+    if (!card) return;
+    card.hidden = false;
+    const st = $("clarifyStatus");
+    if (st) { st.textContent = "整理中…"; st.className = "pill warn"; }
+    $("clarifyBody").innerHTML = `<div class="clarify-loading"><span class="spinner"></span>${esc(text)}</div>`;
+    if (card.scrollIntoView) card.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  async function startClarify() {
     const text = $("req").value.trim();
+    if (!text) { $("req").focus(); return; }
+    if (S.clarifyBusy || S.busy) return;
+    S.clarifyBusy = true;
+    $("btnRun").disabled = true;
+    setClarifyLoading("AI 正在分析需求并整理具体规格（功能 / 参数 / 默认假设 / 待确认问题）…");
+    try {
+      const r = await api("/api/clarify", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ requirement: text })
+      });
+      S.clarifyBusy = false;
+      $("btnRun").disabled = false;
+      if (r.error) {
+        $("clarifyBody").innerHTML = `<div class="clarify-err">需求细化失败：${esc(r.error)}</div><div class="clarify-actions"><button id="btnCancelClarify" class="btn ghost">关闭</button></div>`;
+        if ($("clarifyStatus")) { $("clarifyStatus").textContent = "失败"; $("clarifyStatus").className = "pill warn"; }
+        return;
+      }
+      S.clarify = r;
+      renderClarify();
+    } catch (e) {
+      S.clarifyBusy = false;
+      $("btnRun").disabled = false;
+      $("clarifyBody").innerHTML = `<div class="clarify-err">请求失败：${esc(e)}</div><div class="clarify-actions"><button id="btnCancelClarify" class="btn ghost">关闭</button></div>`;
+    }
+  }
+
+  async function reviseClarify() {
+    if (!S.clarify || S.clarifyBusy || S.busy) return;
+    const fbEl = $("clarifyFeedback");
+    const fb = fbEl ? fbEl.value.trim() : "";
+    if (!fb) { clarifyError("请先在「修改意见」里写下想改什么（例如：红灯 30 秒、绿灯 25 秒）。"); if (fbEl) fbEl.focus(); return; }
+    S.clarifyBusy = true;
+    const old = S.clarify;
+    renderClarify({ scroll: false });
+    const card = $("clarifyCard");
+    if (card && card.scrollIntoView) card.scrollIntoView({ behavior: "smooth", block: "start" });
+    $("clarifyBody").innerHTML = `<div class="clarify-loading"><span class="spinner"></span>AI 正在按你的意见重新整理规格（第 ${(old.round || 1) + 1} 轮）…</div>`;
+    try {
+      const r = await api("/api/clarify", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clarify_id: old.clarify_id, feedback: fb })
+      });
+      S.clarifyBusy = false;
+      if (r.error) {
+        S.clarify = old;
+        renderClarify({ scroll: false });
+        const kept = $("clarifyFeedback"); if (kept) kept.value = fb;
+        clarifyError("重新整理失败：" + r.error);
+        return;
+      }
+      S.clarify = r;
+      renderClarify({ scroll: false });
+    } catch (e) {
+      S.clarifyBusy = false;
+      S.clarify = old;
+      renderClarify({ scroll: false });
+      const kept = $("clarifyFeedback"); if (kept) kept.value = fb;
+      clarifyError("请求失败：" + e);
+    }
+  }
+
+  function acceptClarify() {
+    if (!S.clarify || S.clarifyBusy || S.busy) return;
+    const el = $("clarifyText");
+    const text = el ? el.value.trim() : "";
+    if (!text) { clarifyError("确认用的设计需求不能为空。"); if (el) el.focus(); return; }
+    startRun(text, S.clarify.clarify_id);
+  }
+
+  function closeClarify() {
+    if (S.clarifyBusy || S.busy) return;
+    S.clarify = null;
+    const card = $("clarifyCard");
+    if (card) card.hidden = true;
+  }
+
+  /* ------------------------------------------------------------------ actions */
+  async function startRun(textOverride, clarifyId) {
+    const text = textOverride != null ? String(textOverride).trim() : $("req").value.trim();
     if (!text) { $("req").focus(); return; }
     S.busy = true;
     $("btnRun").disabled = true;
     try {
       const forceDesign = $("forceDesign") ? $("forceDesign").checked : false;
+      const payload = { requirement: text, force_design: forceDesign };
+      if (clarifyId) payload.clarify_id = clarifyId;
       const r = await api("/api/run", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ requirement: text, force_design: forceDesign })
+        body: JSON.stringify(payload)
       });
-      if (r.error) { S.busy = false; $("btnRun").disabled = false; return; }
+      if (r.error) {
+        S.busy = false;
+        $("btnRun").disabled = false;
+        if (clarifyId) clarifyError("提交设计失败：" + r.error);
+        return;
+      }
+      if (clarifyId) {
+        S.clarify = null;
+        const c = $("clarifyCard");
+        if (c) c.hidden = true;
+        $("req").value = text;
+      }
       const runId = r.run_id;
       S.liveId = runId;
       delete S.detail[runId];
@@ -571,9 +755,25 @@
 
   /* ------------------------------------------------------------------ init */
   async function init() {
-    $("btnRun").addEventListener("click", startRun);
+    $("btnRun").addEventListener("click", startClarify);
     $("btnPcb").addEventListener("click", startPcb);
-    $("req").addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") startRun(); });
+    $("req").addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") startClarify(); });
+    $("clarifyBody").addEventListener("click", (e) => {
+      if (e.target.closest && e.target.closest("#btnAcceptClarify")) { acceptClarify(); return; }
+      if (e.target.closest && e.target.closest("#btnReviseClarify")) { reviseClarify(); return; }
+      if (e.target.closest && e.target.closest("#btnCancelClarify")) { closeClarify(); return; }
+      const opt = e.target.closest && e.target.closest(".q-opt");
+      if (opt) {
+        const fb = $("clarifyFeedback");
+        if (!fb) return;
+        const line = `- ${opt.dataset.q}：${opt.dataset.opt}`;
+        const lines = fb.value.split("\n").filter((x) => x.trim());
+        if (!lines.includes(line)) lines.push(line);
+        fb.value = lines.join("\n");
+        clarifyError("");
+        fb.focus();
+      }
+    });
     $("verNewer").addEventListener("click", () => stepVersion(-1));
     $("verOlder").addEventListener("click", () => stepVersion(1));
     $("history").addEventListener("click", (e) => {

@@ -22,7 +22,7 @@
       </div>
       <div>
         <div class="brand-name">愿成板 <span class="brand-en">WISHBOARD</span> <span class="ver">v0.9</span></div>
-        <div class="brand-sub">许愿即出板：一句话需求 → 自由设计 → 建图仿真 → 技术报告 → 确认 → PCB 与制造包（Gerber/BOM/坐标）</div>
+        <div class="brand-sub">许愿即出板：一句话需求 → 细化规格 → 自由设计 → 建图仿真 → 技术报告 → 确认 → PCB 与制造包（Gerber/BOM/坐标）</div>
       </div>
     </div>
     <div class="top-right">
@@ -34,13 +34,21 @@
   <main class="layout-single">
     <section class="card" id="reqCard">
       <div class="card-title"><span class="idx">01</span> 描述你的电路需求</div>
-      <textarea id="req" placeholder="例如：用 NE5532 做一个两级同相放大电路，总增益 4 倍，±12V 供电，带宽至少 200kHz，输出 ±4V 峰值不失真，直流失调小于 50mV……"></textarea>
+      <textarea id="req" placeholder="一句话也可以，例如：我想要一个交通灯模块；或者写详细需求：用 NE5532 做一个两级同相放大电路，总增益 4 倍，±12V 供电……"></textarea>
       <div class="chips" id="examples"></div>
       <div class="row between">
         <label class="chk"><input type="checkbox" id="forceDesign"> 忽略模板缓存，重新自由设计</label>
-        <button id="btnRun" class="btn primary">开始分析 <span class="arrow">→</span></button>
+        <button id="btnRun" class="btn primary">细化需求 <span class="arrow">→</span></button>
       </div>
-      <div class="hint" style="margin-top:8px"><b>全自由设计</b>：AI 按需求设计任意模拟电路 → 立创EDA 建图 → 仿真迭代到达标 → 技术报告 → 你确认可用（确认即自动存为模板）→ 回写复验 → PCB 出板 → <b>制造包</b>（Gerber/BOM/贴片坐标/网表/原理图/报告，打包为一个 zip）。同类需求再次出现会从<b>模板缓存</b>快速复用（不调 LLM）；需求数字变了会基于缓存模板改写；勾选「忽略模板缓存」则从零重新设计。每次生成都会新增一条「生成历史」（含执行流程 + 关键指标 + 技术报告），旧版本自动折叠保存，可随时展开回溯。</div>
+      <div class="hint" style="margin-top:8px"><b>模糊需求也能开始</b>：先由 AI 把“我想要一个交通灯模块”这类想法细化成完整规格（功能 / 供电 / 拓扑 / 关键参数 / 默认假设 / 待确认问题），你可以直接确认，也可以写修改意见让它重新整理；确认后规格会交给后续：<b>全自由设计</b>（AI 设计任意模拟/混合电路）→ 立创EDA 建图 → 仿真迭代到达标 → 技术报告 → 你确认可用（确认即自动存为模板）→ 回写复验 → PCB 出板 → <b>制造包</b>（Gerber/BOM/贴片坐标/网表/原理图/报告，打包为一个 zip）。同类需求再次出现会从<b>模板缓存</b>快速复用（不调 LLM）；需求数字变了会基于缓存模板改写；勾选「忽略模板缓存」则从零重新设计。每次生成都会新增一条「生成历史」（含执行流程 + 关键指标 + 技术报告），旧版本自动折叠保存，可随时展开回溯。</div>
+    </section>
+
+    <section class="card clarify-card" id="clarifyCard" hidden>
+      <div class="card-head">
+        <div class="card-title"><span class="idx">01b</span> 需求细化 · 先把想法变成可设计规格</div>
+        <span id="clarifyStatus" class="pill">待确认</span>
+      </div>
+      <div id="clarifyBody"></div>
     </section>
 
     <section class="history-wrap" id="historyWrap">

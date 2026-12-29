@@ -100,7 +100,7 @@ class TestPricing(unittest.TestCase):
 class TestMcpV093(unittest.TestCase):
     def test_version_and_pour_schema(self):
         self.assertEqual(mcp_server.VERSION, __version__)
-        self.assertEqual(mcp_server.VERSION, "0.9.3")
+        self.assertEqual(mcp_server.VERSION, "0.9.4")
         tool = next(t for t in mcp_server.TOOLS if t["name"] == "pcb_project")
         props = tool["inputSchema"]["properties"]
         self.assertIn("pour", props)

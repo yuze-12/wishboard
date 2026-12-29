@@ -394,3 +394,49 @@ textarea#req::placeholder { color: #55657f; }
 .dfm-item.fail .dfm-detail { color: #fca5a5; }
 .dfm-item.warn .dfm-detail { color: #fcd34d; }
 .dfm-note { margin-top: 8px; font-size: 11px; color: var(--muted); }
+
+/* ---- clarification chain (vague requirement -> spec card) ---- */
+[hidden] { display: none !important; }
+.clarify-card { border-color: rgba(34, 211, 238, .38); box-shadow: 0 12px 34px rgba(0, 0, 0, .38), 0 0 30px rgba(34, 211, 238, .08); scroll-margin-top: 86px; }
+.clarify-head { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.clarify-title { font-size: 16px; font-weight: 700; color: #f1f9ff; letter-spacing: .02em; }
+.clarify-round { font-family: var(--mono); font-size: 10.5px; font-weight: 500; color: var(--cyan); border: 1px solid rgba(34, 211, 238, .35); border-radius: 999px; padding: 2px 8px; margin-left: 6px; vertical-align: 2px; }
+.clarify-summary { font-size: 12.5px; color: #a9bcd8; }
+.spec-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.spec-item { background: #081120; border: 1px solid var(--line); border-radius: 11px; padding: 9px 11px; min-width: 0; }
+.spec-label { font-size: 10.5px; color: var(--muted); letter-spacing: .06em; margin-bottom: 3px; }
+.spec-val { font-size: 12.8px; color: #dce8f8; line-height: 1.5; word-break: break-word; }
+.clarify-sec { margin-top: 10px; }
+.clarify-sec-title { font-size: 11.5px; font-weight: 600; color: #a9c6ea; letter-spacing: .04em; margin-bottom: 5px; }
+.clarify-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.clarify-list { margin: 0; padding-left: 18px; font-size: 12.5px; color: #c9d6ea; line-height: 1.65; }
+.clarify-list.muted { color: #8fa2bd; }
+.kp-table { border-collapse: collapse; width: 100%; font-size: 12.3px; background: #081120; border: 1px solid var(--line); border-radius: 11px; overflow: hidden; }
+.kp-table th { text-align: left; background: #0b1830; color: #a9c6ea; font-weight: 600; padding: 6px 9px; font-size: 11px; }
+.kp-table td { padding: 6px 9px; border-top: 1px solid rgba(27, 42, 69, .8); color: #c9d6ea; vertical-align: top; }
+.kp-table .kp-val { font-family: var(--mono); color: #eafcff; white-space: nowrap; }
+.kp-table .kp-why { color: var(--muted); font-size: 11.5px; }
+.q-list { display: flex; flex-direction: column; gap: 7px; }
+.q-item { background: rgba(34, 211, 238, .04); border: 1px solid rgba(34, 211, 238, .18); border-radius: 11px; padding: 8px 10px; }
+.q-text { font-size: 12.5px; color: #d6e5f7; margin-bottom: 5px; }
+.q-default { font-family: var(--mono); font-size: 10.5px; color: var(--amber); margin-left: 8px; }
+.q-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.q-opt { font: inherit; font-size: 11.5px; color: #a9bcd8; background: rgba(34, 211, 238, .06); border: 1px solid rgba(34, 211, 238, .25); border-radius: 999px; padding: 3px 10px; cursor: pointer; }
+.q-opt:hover { color: #eafcff; border-color: var(--cyan); background: rgba(34, 211, 238, .14); }
+.clarify-input {
+  width: 100%; resize: vertical; background: #070e1b; color: var(--text);
+  border: 1px solid var(--line2); border-radius: 10px; padding: 9px 11px;
+  font: inherit; font-size: 12.8px; line-height: 1.6; outline: none;
+}
+.clarify-input:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(34, 211, 238, .12); }
+.clarify-input::placeholder { color: #55657f; }
+.clarify-err { margin-top: 10px; padding: 8px 11px; border-radius: 10px; border: 1px solid rgba(248, 113, 113, .45); background: rgba(248, 113, 113, .08); color: #fecaca; font-size: 12.5px; }
+.clarify-actions { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-top: 12px; }
+.clarify-actions .hint { margin-left: auto; }
+.clarify-loading { display: flex; align-items: center; gap: 10px; padding: 18px 4px; color: #a9bcd8; font-size: 13px; }
+.spinner { width: 15px; height: 15px; border-radius: 50%; border: 2px solid rgba(34, 211, 238, .25); border-top-color: var(--cyan); animation: spin .8s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (max-width: 720px) {
+  .spec-grid, .clarify-cols { grid-template-columns: 1fr; }
+  .clarify-actions .hint { margin-left: 0; width: 100%; }
+}
