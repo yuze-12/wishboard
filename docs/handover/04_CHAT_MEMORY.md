@@ -61,7 +61,7 @@
 - **为什么用 `sys_DeviceStandardization.applyDevices` 配封装**：`sch_PrimitiveComponent.modify` 改不了封装（Footprint 是保留键）；整组替换后需重读封装并用前后网表对比确认 `net_ok`。
 - **为什么 `pcb_auto.js` 始终 `importChanges`**：自由设计重建原理图后 PCB 可能残留旧器件，导致 DRC `Import Changes` 违规。
 - **为什么制造包要二次 attach**：`final_report` 先打包（此时 report 是审批前的旧版），DFM 检查后重建报告（含第 9 节），再把最终 report 写回 fab 并重打 zip。
-- **为什么 M5 不自动铺铜**：实测 `pcb_PrimitivePour.create` 能建边框，但 headless/no-headless 下铜区重建均失败（`poured=0`），Gerber 体积不变，等于没铺；出带边框无铜的 Gerber 比不铺更危险，故只 warn。
+- **为什么 M5 铺铜直接写 Fill 而不走 Pour**（12-29 更新）：`pcb_PrimitivePour.create` 建边框后铜区不重建（`poured=0`）；改为 `pour.py` shapely 规划 GND 多边形与孔 → `pcb_PrimitiveFill.create` 写实心铜皮 + 缝合过孔，DRC 失败回滚；默认启用，`--no-pour` 可关。
 - **为什么设计层加了大量诊断提示**：回归发现 LLM 会重复同一错误（输出饱和、信号链断开、Sallen-Key 电容比错误、vout_pp 在截止频率处误判、R1 两端短路、OP07 实网表 unmapped）；通过 `_diagnose_hints` + `_netlist_hints` + `KNOWN_OPAMPS` 修复后回归从 3/6 → 6/6。
 - **为什么 OP07 加进 KNOWN_OPAMPS**：搜索 "OP07" 会选到 SOP-8 的通用条目，LCEDA 导出 Manufacturer Part 为空导致实网表 unmapped；固定用 C4368533（OP07CCSA SOIC-8，Vos 25uV 与模型一致）并让 `map_component` 回退 Value。
 
@@ -110,11 +110,7 @@
 
 ## 7. 当前遗留与下一步（截至 2026-12-29 11:30）
 
-- **M5 铺铜**：可尝试 `pcb_PrimitiveRegion`/`pcb_PrimitiveFill` 直接写 GND 铜皮多边形（Clipper2 避让），或 GUI 模式触发 rebuild，或 Gerber 后处理；当前默认不铺，DFM warn。
-- **M5 丝印**：可解析 Gerber GTO/GTS 做丝印压焊盘重叠检测，把 DFM info 升级为 warn/fail；自动挪位需探索组件属性/otherProperty。
-- **M4**：连接器朝外旋转、小板安装孔避让策略（可缩小孔径/内缩）、关键器件锁定模板（已有 layout.json，可进一步做成模板字段）。
-- **M6**：电源网络加粗（探索 `pcb_Drc.createNetClass` / autoRouting rules 是否支持 net class）。
-- **M7**：电阻功率降额、成本估算（无价格数据源，可接 jlcparts 本地库）。
+- **M4–M7：12-29 已全部收尾**（commit `17a030f`）——M5 铺铜(Fill)+缝合过孔+丝印 Gerber 重叠检测、M4 连接器朝外/安装孔避让缩孔/模板 layout、M6 电源网 24/10 mil、M7 电阻降额+BOM 成本估算；剩余小口：连接器旋转未实机验证、丝印不自动挪位、电源线宽未按电流计算、成本为经验估算。
 - **M9/A9**：用户填多模型 key 跑 `scripts/model_compare.py`（设计层）与 `scripts/model_matrix.py`（工具调用层），补 `docs/MODEL_MATRIX.md` 到 ≥3 家。
 - **比赛交付**：演示录屏、README/提交文档定稿、`docs/SUBMIT.md`（若需要）、GitHub 推送、活动页报名。
 - **未改动但需知**：`docs/ARCHITECTURE.md` 里旧版架构图（`architecture.png`/`flow.png`）可能未反映 v0.9 的 design/DFM 新流程；以本目录 `02_ARCHITECTURE.md` 为准。

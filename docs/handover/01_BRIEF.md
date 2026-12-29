@@ -105,11 +105,12 @@
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| M5 铺铜自动填充 | ⚠️ 未启用 | `pcb_PrimitivePour.create` 可建边框，但 headless 与 no-headless 下 rebuild 均返回空、`poured=0`，Gerber 无铜区；默认不铺，DFM 以 warn 提示。可尝试 `pcb_PrimitiveRegion/Fill` 直接写铜区（见 `05_DEV_GUIDE.md` 扩展点） |
-| M5 丝印自动避让 | ⚠️ 未实现 | 位号文字属于封装内图元，`pcb_PrimitiveString.getAll()` 为 0；DFM 列 info 提醒人工复核。可做 Gerber GTO/GTS 重叠检测升级为真检查 |
-| M4 连接器朝向 | 🟡 部分 | 只移到最近板边，未强制旋转朝外；安装孔小板角落被占会跳过 |
-| M6 电源加粗 | 🟡 未做 | 线宽/过孔仍用 LCEDA 默认规则，未做 net class 加粗 |
-| M7 成本/电阻降额 | 🟡 部分 | 面积是估算、电容耐压依赖 LLM 填 `rating`；无实时价格/库存、无电阻功率降额 |
+| M5 铺铜自动填充 | ✅ 已完成（12-29） | 改用 `pcb_PrimitiveFill.create` 写 GND 实心铜皮（`pour.py` shapely 规划多边形+孔，`js/pcb_pour.js` 写铜皮+缝合过孔，DRC 失败回滚），`pcb_project` 默认开、`--no-pour` 可关；DFM `copper_pour` 计入 fills |
+| M5 丝印压焊盘 | ✅ 检测完成（不自动挪位） | `silkcheck.py` 用纯 py 解析 Gerber GTO/GBO vs GTS/GBS 开窗重叠，DFM `silkscreen` 检查（`silk_tol_mm` / `silk_overlap_fail`）；位号文字无坐标 API 自动挪位，仍人工复核 |
+| M4 连接器朝向 | ✅ 已完成（未实机验证） | 连接器移到最近板边并尽量旋转朝外（+90°，记录 `rotated/rotation`）；带连接器案例尚未实机验证 |
+| M4 安装孔/布局模板 | ✅ 已完成 | 角落被占→缩进→沿边滑动→缩孔径 3.0→2.5→2.2 mm，已有孔计入预算；模板缓存存 `layout{positions,board}`，模板 layout 可作锁定布局 |
+| M6 电源加粗 | ✅ 已完成 | 识别电源网（VCC/VDD/VEE/VBUS/±12V 等，不含 GND）经 `engineConfig.classes` 24 mil / 细颈 10 mil；未按电流计算 |
+| M7 成本/电阻降额 | ✅ 已完成（估算） | 电阻按封装额定功耗 50% 降额 warn（V²/R 保守估）；BOM 经验单价 `bom_cost_rmb` + “成本≤N元”预算提示；仍无实时价格/库存 |
 | M9 多模型矩阵 | ⏳ 待用户 | 脚本已就绪，需填 ≥3 家模型 key 运行；A9 工具矩阵已有 DeepSeek 两个模型 |
 | 比赛交付 | ⏳ 待办 | 演示录屏、README/提交文档定稿、GitHub 推送、活动页报名、多模型矩阵补齐（详见 `docs/PROGRESS.md` 与 04 记忆文件） |
 

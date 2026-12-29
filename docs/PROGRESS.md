@@ -601,3 +601,8 @@ ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通
 - **实跑验证**：`pcb_from_project` 全流程 e2e（工程副本 `runs/_probe/e2e_124806`、`e2e_125007`，基于 auto_sk / auto_inv_lpf_1k）：电源网 VCC/VEE 实测 24 mil、铺铜覆盖率 86.9% / 83.4%（含缝合或已有 GND 铜直连）、DRC 0、制造包导出正常（e2e_124806 需重试 spread 1.82→2.16 收敛）；安装孔避让与连接器旋转无法用 live 项目复现（已带 2 孔 / 无连接器），用 Node mock（`runs/_probe/mh_mock.js`）5 场景验证安装孔：空闲 4 角、角落被占沿边滑动、整段被占跳过、已有 1 孔只补 3 个、DRC 失败回滚；
 - **单测**：新增 `tests/test_m4_m7.py`（9 项：pour 3、silkcheck 3、M7 降额/成本 2、模板 layout 1）；离线套件 22 + 63 + 9 项全部通过；
 - **未做/限制**：连接器朝外旋转仅代码审查 + Node 语法检查（auto 案例无连接器）；安装孔避让仅 mock 验证；电源线宽固定 24/10 mil；成本为经验估算非实时报价；VERSION / MCP 包未改。
+
+### 文档/guide 同步 + 开机自启（2026-12-29，接手后第二轮）
+- `mcp_server.py` `guide()` 文案同步 M4–M7 现状：`limits` 不再写“未做铺铜/安装孔”，改为铺铜(Fill+缝合过孔/`--no-pour` 可关)、安装孔避让缩孔、连接器靠边朝外、电源网 24/10 mil、电阻 50% 降额、BOM 经验成本、丝印仅 Gerber 检测不挪位；`purpose` 补连接器朝外/电源加粗/铺铜/安装孔；修正“MCP 的 sim_* 工具仍基于 3 个模板案例”为“sim_* 与 pcb_build 基于模板，pcb_project 支持任意工程”。已复制到 WorkBuddy 插件包 `server/mcp_server.py`（未改 TOOLS/call_tool，VERSION 仍 0.9.2）。
+- README（C1 限制段、已知限制 PCB/DFM/设计层三条）、`docs/handover/01_BRIEF.md`（第 5 节 M4–M7 状态表）、`docs/handover/04_CHAT_MEMORY.md`（M5 铺铜决策 + 第 7 节遗留）同步为 M4–M7 已完成状态。
+- 开机自启：Windows 启动文件夹快捷方式 `WishBoard Services.lnk` → `wscript.exe web\start_services_silent.vbs`，冷启动实测可拉起 8766/8765（health ok 43 tools）。

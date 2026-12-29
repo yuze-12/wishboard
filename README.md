@@ -403,7 +403,7 @@ python -m lceda_sim_agent agent list
 
 **板子**：30 × 20 mm，2 层（仅顶层走线 + 底层少量跳线过孔），U1 居中，R1/R2 与 R3/R4 分列输入/输出级两侧，C1/C2 贴近 U1 的 8/4 脚去耦。
 
-**限制**：C1 尚未加输入/输出/电源连接器（J1/J2/J3 不在原理图里）；C2/C3 还没定义 `board` 布局；固定布局板 `pcb_build` 不走规则布局/安装孔；无铺铜、无丝印整理、仅顶层 SMD。
+**限制**：C1 尚未加输入/输出/电源连接器（J1/J2/J3 不在原理图里）；C2/C3 还没定义 `board` 布局；固定布局板 `pcb_build`（模板流程）不走规则布局/安装孔；仅顶层走线（2 层板）；丝印只检测不自动挪位。任意工程走 `pcb-project`/`pcb_project` 时已默认带 GND 铺铜、安装孔、连接器靠边朝外、电源网加粗、电阻降额/成本估算（M4–M7，12-29 补齐）。
 
 ## Agent 封装：对话驱动（2026-12-26）
 
@@ -449,9 +449,9 @@ web\start_services_silent.vbs                  # 静默启动 MCP 桥接(:8766) 
 
 - **设计层**：默认 `--design auto` 为**全自由设计 + 模板缓存**（无拓扑白名单；LLM 自由输出 parts/nets/sources/measures/constraints，任意器件可内联 `.subckt`）；旧 3 个内置模板（C1/C2/C3）仅在 `--design off` 下作为兼容路径保留；自由设计依赖 LLM API key，LLM 可能需多轮迭代（`max_iter=5`，6 条语料回归 6/6 通过，但不保证任意新需求一次成功；失败会如实报错并清理本次新建案例目录）；模板缓存是加速器不是枷锁（`--design force`/勾选忽略缓存可随时从零设计，也可删 `designs_cache/` 重置）。
 - **仿真模型**：R/C/L、NE5532/TL072/OP07 为行为级模型（NE5532 GBW 10 MHz、SR 9 V/µs、Vos 0.5 mV；OP07 Vos 25 µV；TL072 Vos 3 mV），不等同厂商官方 SPICE 模型；其它器件需 LLM 写内联 `.subckt`（行为级，可能不准，仿真报错会反馈重试）。
-- **PCB（任意工程）**：`pcb-project` / `pcb_project` / Web 卡片支持自动配封装（只处理无封装器件、不猜、不匹配则阻塞并点名，改原理图前先备份）→ 同步 → 自动布局 + 规则布局（去耦/旁路电容靠近 IC 电源脚、连接器移到最近板边、支持 `layout.json` 锁定布局）→ 自动板框（包围盒+边距，最小 20×15 mm）→ 空闲板角 NPTH 安装孔（默认 3.0 mm/内缩 2.5 mm，DRC 失败回滚）→ 布线重试矩阵（`spread×1.35` 带规则 → `spread×1.6` 关规则解锁定兜底）→ DRC → Gerber/BOM/坐标/板图/制造包；自动布局偏紧凑（`spread` 可调）、丝印位号可能压焊盘（人工复核）；**铺铜默认不启用**（实测 `pcb_PrimitivePour` 在 headless/no-headless 下只生成边框、铜区不重建 `poured=0`，Gerber 体积不变，避免出“只有边框”的 Gerber，DFM 以 ⚠️ 提示）；连接器不强制旋转朝外；小板角落被占时安装孔会跳过；案例固定布局板 `pcb_build` 目前仅 C1 已通（C2/C3 未定义 `board`），C1 还没有加输入/输出/电源连接器（J1/J2/J3）。
-- **下单前 DFM 自检**：18 项确定性规则（默认嘉立创 1–2 层标准 + IPC-2221/2222 基线）：Gerber 层齐全、BOM 逐行位号/封装/料号、positions.csv、BOM↔坐标位号一致、netlist、板框尺寸、最小线宽、过孔孔径/环宽、插件孔径、铜皮/焊盘到板边距离、贴片角度、GND 铺铜、安装孔、丝印说明、工艺假设；**丝印压焊盘无法自动检测**（位号由封装库随器件绘制，API 不暴露独立文字图元，DFM 列 ℹ️ 人工复核）；铜皮到板边距离按矩形板框近似；未做阻焊桥/阻抗/层叠/拼板检查；规则阈值可在 `dfm.DEFAULT_RULES` 调整。
-- **设计层硬约束**：封装优先 0603/0805（非常用封装提醒）、器件数 >25 提醒、面积预算（默认 300 mm²，可解析「面积不超过 N mm²」）、电源轨电容耐压 ≥2×供电电压（依赖 LLM 填 `rating`，缺省/不足提醒）、custom 必须给可搜索料号；**无实时价格/库存查询**（LCEDA 搜索不返回库存/价格，基础库判断依赖 `JLCPCB Part Class`），电阻功率降额未做。
+- **PCB（任意工程）**：`pcb-project` / `pcb_project` / Web 卡片支持自动配封装（只处理无封装器件、不猜、不匹配则阻塞并点名，改原理图前先备份）→ 同步 → 自动布局 + 规则布局（去耦/旁路电容靠近 IC 电源脚、连接器移到最近板边、支持 `layout.json` 锁定布局）→ 自动板框（包围盒+边距，最小 20×15 mm）→ 空闲板角 NPTH 安装孔（默认 3.0 mm/内缩 2.5 mm，DRC 失败回滚）→ 布线重试矩阵（`spread×1.35` 带规则 → `spread×1.6` 关规则解锁定兜底）→ DRC → Gerber/BOM/坐标/板图/制造包；自动布局偏紧凑（`spread` 可调）；**默认 GND 铺铜**（`pcb_PrimitiveFill` 实心铜皮 + 缝合过孔，`--no-pour` 可关，DRC 失败自动回滚）；连接器移到最近板边并尽量旋转朝外（带连接器案例尚未实机验证）；安装孔角落被占时先缩进/沿边滑动再缩孔径（3.0→2.5→2.2 mm，预算内补位，全失败记 skipped）；电源网（VCC/VDD/VEE/VBUS/±12V 等，不含 GND）走 net class 24 mil/细颈 10 mil，未按电流计算；丝印位号可能压焊盘（只检测不自动挪位，人工复核）；案例固定布局板 `pcb_build` 目前仅 C1 已通（C2/C3 未定义 `board`），C1 还没有加输入/输出/电源连接器（J1/J2/J3）。
+- **下单前 DFM 自检**：18 项确定性规则（默认嘉立创 1–2 层标准 + IPC-2221/2222 基线）：Gerber 层齐全、BOM 逐行位号/封装/料号、positions.csv、BOM↔坐标位号一致、netlist、板框尺寸、最小线宽、过孔孔径/环宽、插件孔径、铜皮/焊盘到板边距离、贴片角度、GND 铺铜、安装孔、丝印说明、工艺假设；**丝印压焊盘用 Gerber 重叠检测**（`silkcheck.py` 解析 GTO/GBO vs GTS/GBS 开窗，容差 `silk_tol_mm`，超阈值 warn/fail 由 `silk_overlap_fail` 定；位号文字仍无法通过 API 自动挪位，需人工复核）；铜皮到板边距离按矩形板框近似；未做阻焊桥/阻抗/层叠/拼板检查；规则阈值可在 `dfm.DEFAULT_RULES` 调整。
+- **设计层硬约束**：封装优先 0603/0805（非常用封装提醒）、器件数 >25 提醒、面积预算（默认 300 mm²，可解析「面积不超过 N mm²」）、电源轨电容耐压 ≥2×供电电压（依赖 LLM 填 `rating`，缺省/不足提醒）、custom 必须给可搜索料号；**无实时价格/库存查询**（LCEDA 搜索不返回库存/价格，基础库判断依赖 `JLCPCB Part Class`），电阻按封装额定功耗（0603 0.1 W / 0805 0.125 W / 1206 0.25 W…，可用 `rating` 覆盖）按 V²/R 做 50% 降额提醒（按整轨电压保守估）；BOM 成本为经验单价估算（`bom_cost_rmb`，支持“成本≤N元”预算提示），非实时报价。
 - **Web Agent**：需本机运行（`lceda-pro` + `ngspice`）；LLM key 放 `config.local.json` 的 `llm` 段（优先）或环境变量（`DEEPSEEK_API_KEY` 等）；未配置 key 时自由设计会报错（仅 `--design off` 规则解析不依赖 LLM）；`web/server.py` 只监听 `127.0.0.1`；Web 历史默认只展开最新版，旧版在下方「历史版本」组两级展开，**无滚轮切换**。
 - **多模型（A9/M9）**：A9 工具调用矩阵目前仅 DeepSeek 1/3 家厂商（2 个 API 模型 + WorkBuddy 宿主 6/6），待补 Qwen/GLM/Kimi/OpenAI 等 ≥2 家 key；M9 设计层对比脚手架 `scripts/model_compare.py` 已就绪（`config.models.example.json` → `config.models.json`，已 gitignore），待用户填 key 执行。
 - **回写只改器件 `Value`**（原理图/仿真值），BOM 里的 `Supplier Part`（立创料号）仍是原器件料号；真实下单前需把料号也换成同阻值的 E96 料号——列为后续改进。
