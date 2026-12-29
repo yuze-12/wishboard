@@ -615,3 +615,11 @@ ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通
 - **MCP**：`mcp_server.py` `pcb_project` 新增 `pour` 布尔参数（默认 true，false 追加 `--no-pour`）；VERSION 0.9.2→0.9.3（`__init__.py` 同步；插件包 `server/mcp_server.py` 复制同步、plugin.json 1.5.1→1.5.2）。
 - **单测**：新增 `tests/test_v093.py` 6 项（IPC 公式、轨道电流估算/轨间电阻、价格缓存+离线回退、实时价 _sanitize、MCP 版本/pour schema）；离线套件 49 项通过。
 - **连接器实机验证**：需求「NE5532 反相放大 -2 ±12V + 输入/输出 2.54mm 2P 排针 J1/J2」走完整 `agent run --auto-approve`：设计 3 轮通过，10 器件（J1/J2 立创 C9900022687）、PCB DRC 0、`moved_connectors=[J1 bottom rot180, J2 left rot270]`、铺铜 91%、丝印 0 重叠、DFM 17 pass / 1 warn（安装孔 DRC 回滚）/ 0 fail；实时价 10/10 命中（BOM 148.06 元，因 LLM 选了 C2073738 精密电阻 6.62 USD/颗——实时价如实反映）；电源 12/12 mil（估 30 mA）；`rotated=true` 分支该案例未触发（两连接器自动布局后已朝外）。
+
+
+### v0.9.3 全量回归（2026-12-29 14:00–14:06）
+- `scripts/regression.py` 6 条：首轮 4/6，2 条（`inv_lpf_1k`、`tl072_noninv`）在 `open`/`verify` 阶段遇 LCEDA 窗口 `BRIDGE_NOT_READY command-space-missing`（20 s 超时；非本次改动引入，属本机 LCEDA 窗口偶发未暴露命令空间）；`--only 2,3 --merge` 重跑后 2/2 通过。
+- 最终合并结果：**done 6/6 · PCB DRC 6/6 · DFM 无阻断 6/6 · 平均 120.8 s**（上一版基线 6/6 / 6/6 / 6/6 · 157.3 s）。DFM 提醒从「每条 GND 铺铜 + 部分安装孔」降到仅 `noninv_2stage` 安装孔 1 项、`op07_inv` GND 铺铜回滚 1 项；其余 4 条 18 pass / 0 warn / 0 fail。
+- 6 条均为模板缓存命中（`design_iterations=0`）：旧模板 `estimate` 无 `rail_currents_a` → 电源线宽按旧逻辑回退 24 mil（DRC 全过）；实时价/按电流线宽仅在新设计链路生效（见连接器实机 run：12 mil + 实时价 10/10）。已知限制已记入 IMPROVEMENTS。
+- 顺带修复：PCB 早期失败（板框 None）时 `report.render` 第 8 节 `.get('board', {})` 抛 AttributeError 导致 `final_report` 整步失败；改为 `(board or {})` 并在报告里写明 `失败原因：<error>`；`do_final` 仅在真正出板（有板框/已通过）时才 `pack_fab` + DFM，避免把空 `fab/` 当成品打包。
+- A9：`config.models.json` 不存在，`model_compare.py --dry-run` 提示先复制 `config.models.example.json` 填模型/Key；需用户补第二家及更多厂商 API key 后才能跑多模型对比。

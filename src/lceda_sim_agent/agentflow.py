@@ -747,7 +747,10 @@ def resume_agent(run_id: str, cases_dir: str, runs_dir: str, approve: bool = Tru
             import shutil
             pcb_res = state.get("pcb") or {}
             fab_files = 0
-            if pcb_res and not pcb_res.get("skipped") and pcb_res.get("fab_dir"):
+            # 只有真正出了板（有板框或已通过）才打包制造文件和做 DFM；
+            # 桥/EDA 打开失败等早期错误时 pcb 里可能残留空 fab_dir，不应把它当成品。
+            pcb_built = bool(pcb_res.get("board") or pcb_res.get("passed"))
+            if pcb_res and not pcb_res.get("skipped") and pcb_res.get("fab_dir") and pcb_built:
                 sch_png = os.path.join(run_dir, "assets", "schematic.png")
                 packed = pcbmod.pack_fab(run_dir, state["case"], pcb_res, cases_dir=cases_dir,
                                          report_md=os.path.join(run_dir, REPORT_NAME),

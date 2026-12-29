@@ -229,11 +229,14 @@ def render(info: Dict[str, Any]) -> str:
               f"与优化预测最大偏差 **{ver.get('max_deviation', 0):.2e}**（容差 {ver.get('tolerance', 0.01):.2f}）", ""]
     pcb = info.get("pcb")
     if pcb and not pcb.get("skipped"):
+        board = pcb.get("board") or {}
         L += ["## 8. PCB 与制造文件", "",
-              f"- 板框：{float(pcb.get('board', {}).get('width_mm') or 0):.1f} × {float(pcb.get('board', {}).get('height_mm') or 0):.1f} mm；器件 {pcb.get('components')} 个",
+              f"- 板框：{float(board.get('width_mm') or 0):.1f} × {float(board.get('height_mm') or 0):.1f} mm；器件 {pcb.get('components')} 个",
               f"- 自动布线：{pcb.get('autoroute')}，{pcb.get('route_ms')} ms，{pcb.get('writeback')}",
               f"- DRC：{'通过' if pcb.get('drc_passed') else '未通过'}（违规 {pcb.get('drc_total')}）",
               ]
+        if pcb.get("error"):
+            L.append(f"- 失败原因：{pcb.get('error')}")
         if pcb.get("power_nets"):
             obs = pcb.get("power_widths") or {}
             obs_txt = "、".join(f"{k} {float(v):g} mil" for k, v in obs.items()) or "（未统计）"
