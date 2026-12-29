@@ -634,3 +634,5 @@ ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通
 - 新增 `scripts/build_desktop.ps1`（PyInstaller onefile/windowed，图标 `web/assets/wishboard.ico`，产物 `dist/WishBoard.exe` 并复制到仓库根目录 `WishBoard.exe`，约 33.6 MB，gitignore 不入库）、`scripts/install_desktop_shortcut.ps1`（桌面快捷方式「愿成板 WishBoard」）、`requirements-desktop.txt`（仅构建需要：pywebview/PyInstaller/Pillow）。
 - 实测：`WishBoard.exe` 冷启动（先停掉全部 8765 服务）自动拉起后端 → `/api/bootstrap` HTTP 200、窗口 `愿成板 WishBoard` 正常渲染；关闭窗口后子进程与 8765 端口均释放；已有服务时复用启动也正常。桌面临捷方式已创建。
 - 文档：README「桌面版双击启动」、`docs/DEPENDENCIES.md` 第 5 节补充桌面版依赖、构建与使用说明；旧浏览器启动方式保留为备选。
+- GitHub Release `v0.9.3-desktop` 已发布并上传 `WishBoard.exe`（35,256,193 字节，SHA256 `13e58fca5b20934947c6c20e8fa1d88da9e45dd36210cebefc625dbcb4d68022`）：https://github.com/yuze-12/wishboard/releases/tag/v0.9.3-desktop
+- 服务复核：新版 8765 Web 后端 v0.9.3（LLM 可用）与 8766 MCP HTTP 桥（v0.9.3 / 43 tools）均已由 `start_services_silent.vbs` 拉起；桌面快捷方式目标 `...\lceda-sim-agent\WishBoard.exe` 有效。

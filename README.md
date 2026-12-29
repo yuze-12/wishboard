@@ -110,7 +110,7 @@
 - 行为：检测 `127.0.0.1:8765` 是否已有 WishBoard 后端；没有则以隐藏进程启动 `web/server.py`，等待就绪后打开「愿成板 WishBoard」桌面窗口；若后端已经运行（例如开机自启的 `web/start_services_silent.vbs`）则直接复用；关闭窗口时会停止由本次启动器拉起的后端。
 - 首次/干净启动约 3–8 秒，启动期间显示深色加载画面；失败时窗口内显示错误原因与日志路径（`runs/desktop/server.log`）。
 - 本机已在桌面创建快捷方式「愿成板 WishBoard」（指向仓库根目录的 `WishBoard.exe`）；可用 `powershell -ExecutionPolicy Bypass -File scripts\install_desktop_shortcut.ps1` 重建。
-- **注意**：`WishBoard.exe` 是桌面壳（约 34 MB），仍需要仓库目录、Python 3.10+ 及 `requirements.txt` 依赖、ngspice / 嘉立创EDA 专业版；请保留整个项目目录，不要只单独移动 exe。它已加入 `.gitignore`（体积原因不入库），发布包见 GitHub Releases。
+- **注意**：`WishBoard.exe` 是桌面壳（约 34 MB），仍需要仓库目录、Python 3.10+ 及 `requirements.txt` 依赖、ngspice / 嘉立创EDA 专业版；请保留整个项目目录，不要只单独移动 exe。它已加入 `.gitignore`（体积原因不入库），发布包见 [GitHub Release v0.9.3-desktop](https://github.com/yuze-12/wishboard/releases/tag/v0.9.3-desktop)。
 - 重新构建：先 `pip install -r requirements-desktop.txt`，再执行 `powershell -ExecutionPolicy Bypass -File scripts\build_desktop.ps1`（PyInstaller onefile/windowed，图标在 `web/assets/wishboard.ico`，构建后复制到仓库根目录与 `dist\WishBoard.exe`）。
 - 旧的浏览器启动方式仍保留作为备选：`web\start.bat` 或 `python web\server.py --open`。
 
