@@ -237,6 +237,7 @@ lceda-sim-agent/
 │       ├── export_netlist.js     # 导出 Protel2 网表
 │       ├── export_bom.js         # 导出 BOM CSV
 │       ├── probe_search.js       # 器件库搜索（含冷启动重试）
+│       ├── save.js               # 保存原理图并等待持久化（sch_Document.save + waitForAllDocsConsistent）
 │       └── delete_project.js     # 删除工程（备用）
 ├── flows/                    # YAML 流程：c1_pcb_fab / c2_optimize_apply / c2_corrupt_rollback / c2_verify_only
 ├── cases/                    # 三个案例：case.json + 网表/BOM/IR/映射/SPICE + spec/metrics/opt/mc + verify/报告 + 工程镜像
@@ -326,7 +327,7 @@ python -m lceda_sim_agent agent list
 | design | LLM 输出 `{parts, nets, sources, analyses, measures, constraints, cautions}`；R/C/L 按值+封装搜立创料号（`probe_search.js`），NE5532/TL072/OP07 用已知料号，任意其它器件由 LLM 给 `search` 词 + 内联 SPICE `.subckt`（`spec.device_models`，`models.map_ir`→`spice` 支持 `subckt` X 实例）；`spec.sources` / `ac_cmd` / `tran_cmd` 可选 | `designflow.py`、`models.py`、`spice.py`、`simrun.py` |
 | 快速验证 | 由 parts+nets 合成 Protel 网表 → `run_sim_case(netlist_text=...)` 跑 ngspice（约 1–2 s/轮），未通过把实测指标/失败约束/错误 + 结构化诊断提示反馈给 LLM 迭代（默认 `max_iter=5`；`_diagnose_hints` + `_netlist_hints`） | `designflow.synthetic_netlist` |
 | 真实建图 | 达标后 `build_case_project`：`create_project`/`clear_schematic` → `place_components`（双运放自动展开 unit 1/2）→ `wire_nets` → `nc_pins` → `save` → ERC → 导出 `netlist.net`/`bom.csv` → 镜像 `cases/<id>/project`；再在真实网表上复验一次，不通过继续反馈迭代 | `designflow.build_case_project` |
-| 交接 | 写入普通案例 `cases/auto_<slug>/`，后续 `spec`（跳过模板渲染）→ `sim_base` → `report` → 审批 → `apply/verify` → `pcb` → `final_report` 全部复用原流程；`pcb` 对无 board 的案例自动走 `pcb_from_project`（DRC 失败自动加大 `spread` 重试一次） | `agentflow.run_agent(design=...)` |
+| 交接 | 写入普通案例 `cases/auto_<slug>/`，后续 `spec`（跳过模板渲染）→ `sim_base` → `report` → 审批 → `apply/verify` → `pcb` → `final_report` 全部复用原流程；`pcb` 对无 board 的案例自动走 `pcb_from_project`（DRC 失败按重试矩阵重试：`spread×1.35` 带规则 → `spread×1.6` 关规则兜底） | `agentflow.run_agent(design=...)` |
 
 **实测（2026-12-28）**：
 
@@ -423,7 +424,7 @@ python -m lceda_sim_agent agent list
 | “验证门禁回滚” | `sim_flow_run(flow="c2_corrupt_rollback")` | `status=blocked`、`rollback_ok=true`、校验和一致 |
 | “搜 NE5532DR / 重建 C1 工程” | `lceda_search` / `lceda_build(case=..., rebuild=True)` | 料号列表 / 放置 10、连线 24、ERC 1 警告 |
 
-**验证**：`python scripts/smoke_mcp.py` → `SMOKE: PASS`（initialize `lceda-sim-agent 0.9.2`、16 工具、`sim_guide` 3 案例 4 流程 11 配方、`list_cases`、`case_info`、`sim_run c1`、`flow dry-run`）；`tests/test_agent.py` 8 项 OK；插件副本用 WorkBuddy 自带 Python 3.13 实测 initialize / tools/list / `sim_guide` / `list_cases` 正常。
+**验证**：`python scripts/smoke_mcp.py` → `SMOKE: PASS`（initialize `lceda-sim-agent 0.9.2`、16 工具、`sim_guide` 4 流程 / 18 配方（案例列表随本机 `cases/` 目录：3 预置 + `auto_*` 自由设计案例）、`list_cases`、`case_info`、`sim_run c1`、`flow dry-run`）；`tests/test_agent.py` 8 项 OK；插件副本用 WorkBuddy 自带 Python 3.13 实测 initialize / tools/list / `sim_guide` / `list_cases` 正常。
 
 **顺带修复**：回滚原先用 `shutil.rmtree(工程目录)` 再拷贝，在 MCP 子进程环境下会被回收站钩子拦截导致回滚失败并留下损坏工程 → 改为**原地覆盖同步**（逐文件覆盖 + 逐文件删除多余项，不整目录删除）；`_do_rollback` 捕获异常写入 `rollback_error`，流程始终保存状态。
 

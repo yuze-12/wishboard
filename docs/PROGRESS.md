@@ -584,3 +584,9 @@ ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通
 ### 交接材料（2026-12-29）
 
 - 新增 `docs/handover/`：`README.md`（索引/30 秒上手）、`01_BRIEF.md`（赛题要求与项目介绍说明报告）、`02_ARCHITECTURE.md`（总架构流程图/状态机/进程拓扑/数据流/阶段契约，Mermaid 框图）、`03_MODULES.md`（11 个功能模块逐一架构框图与接口）、`04_CHAT_MEMORY.md`（本次协作结构化记忆：偏好/时间线/决策/数据/坑/遗留）、`05_DEV_GUIDE.md`（上手/测试/扩展点/红线/排障）；README 文档索引已加 handover 入口。
+
+### README 细节对齐 + 项目接手（2026-12-29）
+
+- README 剩余 3 处过期表述修正：① 自由设计“交接”一行 `pcb_from_project` 说明改为“DRC 失败按重试矩阵重试（`spread×1.35` 带规则 → `spread×1.6` 关规则兜底）”（与 `pcb.py` `route_retries=3` 一致）；② Agent 验证一句 `sim_guide` 改为“4 流程 / 18 配方（案例列表随本机 `cases/` 目录：3 预置 + `auto_*` 自由设计案例）”（以实跑 `scripts/smoke_mcp.py` 输出为准）；③ 目录树 js 列表补 `save.js`（`sch_Document.save + waitForAllDocsConsistent`）；
+- 项目交接：由 Doubao 接手后续开发与维护；已通读 `docs/handover/` 全部 5 份交接文档（BRIEF / ARCHITECTURE / MODULES / CHAT_MEMORY / DEV_GUIDE）；接手时状态 v0.9.2，git 工作区干净、无 remote（仅本地 `main`），Web 服务在 `127.0.0.1:8765` 监听中；
+- 接手后待办清单沿用 `04_CHAT_MEMORY.md` 第 7 节：M5 铺铜/丝印（平台限制，可选探索）、M4 连接器朝外、M6 电源加粗、M7 成本/电阻降额、A9 多模型 key（用户负责）、A10 比赛交付（演示录屏、提交文档定稿、GitHub 推送、活动页报名）。
