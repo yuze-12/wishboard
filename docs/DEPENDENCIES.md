@@ -1,6 +1,6 @@
 # 作品依赖与运行环境
 
-> 最近更新：2026-12-29。本文说明运行「愿成板 WishBoard / lceda-sim-agent」需要什么、哪些是必需的、哪些是可选增强，以及如何确认环境已经装对。  
+> 最近更新：2026-12-30。本文说明运行「愿成板 WishBoard / lceda-sim-agent」需要什么、哪些是必需的、哪些是可选增强，以及如何确认环境已经装对。  
 > 所有版本号均为本仓库实际验证过的版本，不是“建议最新版”。
 
 ## 1. 依赖总表
@@ -17,7 +17,7 @@
 | `shapely` | PCB/DFM 需要 | 2.1.2 | 几何/间距/DFM 检查；纯仿真不需要 |
 | ngspice | 仿真/优化/容差必需 | Spice64（本机绿色版） | 执行 AC/TRAN 仿真；路径写入 `NGSPICE` 或 `config.local.json` |
 | 嘉立创EDA专业版（含 `lceda-pro` CLI） | 建工程/体检/流程回写/PCB/Web Agent 必需 | **JLCEDA Pro 4.1.140** | 打开/修改 `.eprj3`、ERC、导出网表、自动布局布线、DRC |
-| LLM API Key（OpenAI 兼容 `/chat/completions`） | 可选（仅 AI 设计/多模型对比需要） | DeepSeek 等，见 `docs/MODEL_MATRIX.md` | Web Agent 自由设计、MCP 的 `sim_embed`/`pcb_project` 设计建议、多模型对比；**离线复现不需要任何 Key** |
+| LLM API Key（OpenAI 兼容 `/chat/completions`） | 可选（仅 AI 设计/需求细化/多模型对比需要） | DeepSeek 等，见 `docs/MODEL_MATRIX.md` | Web Agent 自由设计、Web 需求细化（`POST /api/clarify`，v0.9.4，复用同一 `llm` 配置）、MCP 的 `sim_embed`/`pcb_project` 设计建议、多模型对比；**离线复现不需要任何 Key** |
 | 豆包桌面端 / 支持 MCP 的客户端 | 可选 | 豆包桌面端 | 通过连接器调用 `mcp_server.py` / HTTP 桥；CLI 与 Web 可脱离客户端独立运行 |
 | `../multism新工作室/mcp_server.py`（仓库外） | 可选 | 本机存在时启用 | 仅用于给 HTTP 桥额外挂载 27 个 KiCad/工作室工具；**仓库自带 16 个立创EDA工具，缺它不影响核心功能** |
 

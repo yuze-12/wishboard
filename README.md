@@ -6,9 +6,9 @@
 
 **GitHub 仓库**：[yuze-12/wishboard](https://github.com/yuze-12/wishboard) ｜ **参赛话题：`#嘉立创EDA AI生态热身赛`** ｜ 赛道：**AI Agent 赛道** ｜ 周期：2026-12-25 ~ 2027-02-12
 
-> 当前状态：**v0.9.3（2026-12-29）** —— **W1–W6 仿真闭环基线**（3 个 `.eprj3` 案例：网表→IR→ngspice→优化/蒙特卡洛→回写复验/回滚→YAML 流程→一键复现 19/19）；**Agent 层**：`AGENTS.md` + `mcp_server.py`（16 工具）+ WorkBuddy 插件；**PCB**：C1 30×20 mm DRC 0 + 任意 `.eprj3` 自动配封装/布局/板框/布线/DRC/Gerber（`pcb-project` / `pcb_project` / Web 卡片）；**Web Agent**：需求 → 自由设计/模板缓存 → 仿真迭代 → 技术报告 → 用户确认 → 回写复验 → PCB → **制造包**（v0.9.0）；**可制造性（v0.9.1–0.9.2）**：下单前 18 项 DFM 自检、BOM/LCSC 校验、规则布局（去耦电容/连接器靠边/NPTH 安装孔/布局锁定）、布线重试矩阵、设计层面积/耐压降额、6 条需求回归 6/6、多模型对比脚手架。
+> 当前状态：**v0.9.4（2026-12-30）** —— **需求细化链条（v0.9.4）**：自然语言模糊需求（如“我想要一个交通灯模块”）→ AI 产出规格卡（功能/供电/拓扑/关键参数/默认假设/待确认问题）→ 用户直接确认或写修改意见多轮重整理 → 确认后的完整需求接入现有自由设计→仿真→报告→确认→PCB→制造包；新增 `POST /api/clarify`、`GET /api/clarify/<id>`、Web「需求细化」卡片；**W1–W6 仿真闭环基线**（3 个 `.eprj3` 案例：网表→IR→ngspice→优化/蒙特卡洛→回写复验/回滚→YAML 流程→一键复现 19/19）；**Agent 层**：`AGENTS.md` + `mcp_server.py`（16 工具）+ WorkBuddy 插件；**PCB**：C1 30×20 mm DRC 0 + 任意 `.eprj3` 自动配封装/布局/板框/布线/DRC/Gerber（`pcb-project` / `pcb_project` / Web 卡片）；**Web Agent**：需求 → 自由设计/模板缓存 → 仿真迭代 → 技术报告 → 用户确认 → 回写复验 → PCB → **制造包**（v0.9.0）；**可制造性（v0.9.1–0.9.2）**：下单前 18 项 DFM 自检、BOM/LCSC 校验、规则布局（去耦电容/连接器靠边/NPTH 安装孔/布局锁定）、布线重试矩阵、设计层面积/耐压降额、6 条需求回归 6/6、多模型对比脚手架。
 > **下单前 DFM 自检（v0.9.3）**：出板后自动做 18 项确定性检查（Gerber 层完整性、BOM 逐行料号、贴片坐标与 BOM 位号一致、网表、板框尺寸、最小线宽、过孔孔径/环宽、铜皮到板边距离、贴片角度、GND 铺铜、安装孔、丝印说明等），结果写入 `fab/dfm_report.{json,md}`、技术报告第 9 节与 Web「下单前自检」卡片；布局阶段自动把去耦/旁路电容移到对应 IC 电源脚旁、连接器移到最近板边、在空闲板角加 NPTH 安装孔（DRC 失败回滚），并支持复用已验证布局（`cases/<case>/layout.json` 锁定坐标）；布线失败按 `spread × {1, 1.35}` + 无规则兜底重试并保留 DRC 最优；设计层硬约束含封装/料号/器件数/面积预算与电容耐压降额提醒；`scripts/regression.py` 对 6 条需求语料跑制造包回归统计，`scripts/model_compare.py` 可做多模型同题对比（配置见 `config.models.example.json`）。
-> 进度与周报见 [`docs/PROGRESS.md`](docs/PROGRESS.md)，可制造性提升路线图 [`docs/IMPROVEMENTS.md`](docs/IMPROVEMENTS.md)（分步调研见 [`docs/RESEARCH_STEPS.md`](docs/RESEARCH_STEPS.md)），**交接材料（新 AI 必读）见 [`docs/handover/README.md`](docs/handover/README.md)**（赛题说明 / 总架构框图 / 模块架构框图 / 协作记忆 / 开发指南），目标验收表见 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)，复现说明 [`docs/REPRODUCE.md`](docs/REPRODUCE.md)，多模型矩阵 [`docs/MODEL_MATRIX.md`](docs/MODEL_MATRIX.md)，架构 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，完整任务书 [`docs/TASK.md`](docs/TASK.md)，AI 使用契约 [`AGENTS.md`](AGENTS.md)。
+> 进度与周报见 [`docs/PROGRESS.md`](docs/PROGRESS.md)，**需求细化链条（v0.9.4）**见下节 [需求细化链条](#需求细化链条模糊需求--规格卡--确认--设计2026-12-30)，可制造性提升路线图 [`docs/IMPROVEMENTS.md`](docs/IMPROVEMENTS.md)（分步调研见 [`docs/RESEARCH_STEPS.md`](docs/RESEARCH_STEPS.md)），**交接材料（新 AI 必读）见 [`docs/handover/README.md`](docs/handover/README.md)**（赛题说明 / 总架构框图 / 模块架构框图 / 协作记忆 / 开发指南），目标验收表见 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)，复现说明 [`docs/REPRODUCE.md`](docs/REPRODUCE.md)，多模型矩阵 [`docs/MODEL_MATRIX.md`](docs/MODEL_MATRIX.md)，架构 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，完整任务书 [`docs/TASK.md`](docs/TASK.md)，AI 使用契约 [`AGENTS.md`](AGENTS.md)。
 
 ## 目录
 
@@ -17,11 +17,12 @@
 3. [W1–W6 仿真闭环基线（摘要）](#w1w6-仿真闭环基线摘要2026-12-25)
 4. [需求 → 技术报告 → PCB：Web Agent](#需求--技术报告--pcbweb-agent2026-12-28)
 5. [AI 自由设计：任意模拟电路需求 → 报告 → PCB](#ai-自由设计任意模拟电路需求--报告--pcb2026-12-28)
-6. [任意工程自动出板](#任意工程自动出板2026-12-28)
-7. [PCB 出板（C1 固定布局）](#pcb-出板2026-12-28)
-8. [Agent 封装：对话驱动](#agent-封装对话驱动2026-12-26)
-9. [已知限制](#已知限制v092)
-10. [交接材料](#交接材料新-ai-必读) / [许可](#许可)
+6. [需求细化链条：模糊需求 → 规格卡 → 确认 → 设计](#需求细化链条模糊需求--规格卡--确认--设计2026-12-30)
+7. [任意工程自动出板](#任意工程自动出板2026-12-28)
+8. [PCB 出板（C1 固定布局）](#pcb-出板2026-12-28)
+9. [Agent 封装：对话驱动](#agent-封装对话驱动2026-12-26)
+10. [已知限制](#已知限制v094)
+11. [交接材料](#交接材料新-ai-必读) / [许可](#许可)
 
 
 ## 它解决什么问题
@@ -113,6 +114,7 @@
 - **注意**：`WishBoard.exe` 是桌面壳（约 34 MB），仍需要仓库目录、Python 3.10+ 及 `requirements.txt` 依赖、ngspice / 嘉立创EDA 专业版；请保留整个项目目录，不要只单独移动 exe。它已加入 `.gitignore`（体积原因不入库），发布包见 [GitHub Release v0.9.3-desktop](https://github.com/yuze-12/wishboard/releases/tag/v0.9.3-desktop)。
 - 重新构建：先 `pip install -r requirements-desktop.txt`，再执行 `powershell -ExecutionPolicy Bypass -File scripts\build_desktop.ps1`（PyInstaller onefile/windowed，图标在 `web/assets/wishboard.ico`，构建后复制到仓库根目录与 `dist\WishBoard.exe`）。
 - 旧的浏览器启动方式仍保留作为备选：`web\start.bat` 或 `python web\server.py --open`。
+- **v0.9.4 需求细化 UI 无需重打包 exe**：`WishBoard.exe` 只是窗口壳，页面/接口从仓库实时加载；重启 8765 后端（或重新打开桌面窗口）即可看到「细化需求」按钮和规格确认卡。
 
 **命令行 / 开发方式**：
 
@@ -232,6 +234,7 @@ lceda-sim-agent/
 │   ├── report.py             # 技术报告 Markdown + md_to_html
 │   ├── designflow.py         # AI 自由设计：LLM 设计 → 料号解析/校验 → 快速仿真迭代 → LCEDA 建图 → 真实网表复验
 │   ├── template_cache.py     # 模板缓存：用户确认的设计 → 模板（需求/关键词/数字/设计 JSON）→ 相似匹配/复用/改写种子
+│   ├── reqlab.py             # 需求细化：模糊需求 → LLM 规格卡/默认假设/待确认问题 → 多轮修订/确认 → refined_requirement
 │   ├── dfm.py                # 下单前 DFM 自检（Gerber/BOM/坐标/几何 18 项规则与报告）
 │   ├── flow.py               # YAML 流程引擎：模板/审批/门禁/回滚/事件日志
 │   ├── util.py               # 小工具（JSON 写出、时间戳）
@@ -376,6 +379,24 @@ python -m lceda_sim_agent agent list
 
 **限制**：① 器件模型：R/C/L、NE5532/TL072/OP07 有内置模型，其它器件需 LLM 写内联 `.subckt`（行为级，可能不准，仿真报错会反馈重试）；② 约束由 LLM 生成，可能写错（如 `gain_at` 返回正幅度、Sallen-Key 的 `C1≈2·C2`、`vout_pp` 在截止频率处应约 0.707 倍），已加诊断提示但仍需人工核对报告；③ 不保证 `max_iter=5` 内收敛：自由设计偶发失败，失败时如实报错并清理本次新建案例目录；④ 缓存相似度阈值 0.55 + 数字目标一致才秒级复用，表述差异很大时走自由设计/改写；⑤ 首次自由设计约 35–90 s（LLM + 立创搜索/校验 + 建图），命中缓存 ~0.3 s；⑥ 默认模型 `deepseek-chat`（新 key 下 `deepseek-flash` 是长推理模型，6k token 全耗在 reasoning 导致空回复）；API key 放 `config.local.json` 的 `llm` 段（优先）或环境变量；⑦ 6 条语料回归 6/6 通过，但 LLM 有随机性，不保证每次都不超过 5 轮。
 
+## 需求细化链条：模糊需求 → 规格卡 → 确认 → 设计（2026-12-30）
+
+**一句话**：用户只说“我想要一个交通灯模块”也能开始：AI 先给出完整默认规格（功能 / 供电 / 拓扑 / 关键参数 / 默认假设 / 待确认问题 / 超出范围），用户可直接确认，也可写修改意见多轮重整理；确认后的 `refined_requirement` 直接进入原有自由设计→建图仿真→技术报告→确认→回写→PCB→制造包。
+
+**交互流程（Web / 桌面版）**：
+1. 顶部需求框输入任意自然语言（示例 chip 第一条新增“我想要一个交通灯模块”），点 **「细化需求 →」**（Ctrl+Enter 同效，不直接触发设计）。
+2. `POST /api/clarify {requirement}` 调当前配置的 LLM（`config.local.json` 的 `llm` 段，DeepSeek 等）生成结构化 `proposal`，保存到 `runs/clarify/clarify_<时间>.json`；页面展示「01b 需求细化」卡：方案标题/摘要、功能/供电/拓扑/接口四格、关键参数表（含取值依据）、默认假设、本次不包含、1–3 个带选项的待确认问题、可编辑的「确认后的完整设计需求」。
+3. 点问题选项可自动追加到「修改意见」；写修改意见后点 **「按我的修改重新整理」** → `POST /api/clarify {clarify_id, feedback}` 进入下一轮（最多 8 轮，历史留在会话 JSON 的 `history`）；点 **「规格可以，开始设计 →」** → `POST /api/run {requirement: 编辑后的完整需求, clarify_id}`，后端 `mark_accepted` 后走原 run 流程；「取消」关闭卡片，不改需求。
+4. 错误（无 LLM key、网络、空需求）在卡内红条提示，不丢当前提案；提交失败仍保留卡片可重试。
+
+**后端接口/模块**：`src/lceda_sim_agent/reqlab.py`（`SYSTEM_PROMPT` 强约束：先给完整默认方案；输出 {title, clarity, summary, spec, questions, refined_requirement}；清洗非法结构、问题≤3、参数≤16；会话原子写入/路径校验；`mark_accepted`）、`web/server.py` 新增 `POST /api/clarify`、`GET /api/clarify/<id>`，`/api/run` 支持可选 `clarify_id`。单元/API 测试 `tests/test_reqlab.py` 7 项（清洗容错、修订/接受生命周期、非法 id、HTTP 往返，mock LLM 不耗 Key）；离线全套通过。
+
+**实测（2026-12-30）**：
+- 真实 LLM 对“我想要一个交通灯模块”：5.2 s 返回 555 + CD4017 演示方案（功能/供电/拓扑/接口 + 5 个关键参数 + 6 条假设 + 3 个问题 + 完整 refined_requirement）；
+- 无头 Edge CDP 端到端：首轮 5.8 s 渲染规格卡 → 点击问题选项自动填入修改意见 → 反馈“单方向三灯 3s/1s/2s、5V”后 3.5 s 生成第 2 轮（`第 2 轮` 标题、问题清零、`refined_requirement` 完整）→ 拦截 `/api/run` 验证提交体包含 `clarify_id` 与编辑后的需求 → 失败提示/取消关闭正常、无 JS 报错；截图存于本地 `runs/_probe/clarify_ui_round{1,2}.png`（runs 已 gitignore）。
+
+**限制**：① 链条目前只在 Web/桌面端 UI 提供，CLI/MCP 尚未加 `clarify` 子命令；② 规格的合理性取决于 LLM（已限制 `out_of_scope` 不得排除 PCB/制造包等后续交付），生成的数字/时序需用户确认；③ 下游对数字/时序电路（如 CD4017 计数器）的仿真仍依赖 LLM 写内联 SPICE 模型，可能迭代失败，规格确认≠设计必达；④ 会话历史目前保存在本机 `runs/clarify/`，不随仓库提交。
+
 ## 任意工程自动出板（2026-12-28）
 
 **一句话**：给任意嘉立创EDA 工程（`.eprj3`）→ **自动配封装**（原理图里没有封装的符号器件自动匹配立创器件并替换）→ 自动同步到 PCB → **自动布局** → **自动决定板框尺寸** → 自动布线 → DRC → Gerber/BOM/坐标/板图/制造包 zip。不需要 `case.json`，不需要手写坐标，也不需要器件预先绑定封装。
@@ -467,14 +488,14 @@ web\start_services_silent.vbs                  # 静默启动 MCP 桥接(:8766) 
 
 **顺带修复**：回滚原先用 `shutil.rmtree(工程目录)` 再拷贝，在 MCP 子进程环境下会被回收站钩子拦截导致回滚失败并留下损坏工程 → 改为**原地覆盖同步**（逐文件覆盖 + 逐文件删除多余项，不整目录删除）；`_do_rollback` 捕获异常写入 `rollback_error`，流程始终保存状态。
 
-## 已知限制（v0.9.3）
+## 已知限制（v0.9.4）
 
 - **设计层**：默认 `--design auto` 为**全自由设计 + 模板缓存**（无拓扑白名单；LLM 自由输出 parts/nets/sources/measures/constraints，任意器件可内联 `.subckt`）；旧 3 个内置模板（C1/C2/C3）仅在 `--design off` 下作为兼容路径保留；自由设计依赖 LLM API key，LLM 可能需多轮迭代（`max_iter=5`，6 条语料回归 6/6 通过，但不保证任意新需求一次成功；失败会如实报错并清理本次新建案例目录）；模板缓存是加速器不是枷锁（`--design force`/勾选忽略缓存可随时从零设计，也可删 `designs_cache/` 重置）。
 - **仿真模型**：R/C/L、NE5532/TL072/OP07 为行为级模型（NE5532 GBW 10 MHz、SR 9 V/µs、Vos 0.5 mV；OP07 Vos 25 µV；TL072 Vos 3 mV），不等同厂商官方 SPICE 模型；其它器件需 LLM 写内联 `.subckt`（行为级，可能不准，仿真报错会反馈重试）。
 - **PCB（任意工程）**：`pcb-project` / `pcb_project` / Web 卡片支持自动配封装（只处理无封装器件、不猜、不匹配则阻塞并点名，改原理图前先备份）→ 同步 → 自动布局 + 规则布局（去耦/旁路电容靠近 IC 电源脚、连接器移到最近板边、支持 `layout.json` 锁定布局）→ 自动板框（包围盒+边距，最小 20×15 mm）→ 空闲板角 NPTH 安装孔（默认 3.0 mm/内缩 2.5 mm，DRC 失败回滚）→ 布线重试矩阵（`spread×1.35` 带规则 → `spread×1.6` 关规则解锁定兜底）→ DRC → Gerber/BOM/坐标/板图/制造包；自动布局偏紧凑（`spread` 可调）；**默认 GND 铺铜**（`pcb_PrimitiveFill` 实心铜皮 + 缝合过孔，`--no-pour` 可关，DRC 失败自动回滚）；连接器移到最近板边并尽量旋转朝外（12-29 实机验证：带 J1/J2 排针案例两边对齐，rotation 180/270，DRC 0；该案例两连接器在 LCEDA 自动布局后即已朝外，`rotated=true` 分支仍只经代码路径审查）；安装孔角落被占时先缩进/沿边滑动再缩孔径（3.0→2.5→2.2 mm，预算内补位，全失败记 skipped）；电源网（VCC/VDD/VEE/VBUS/±12V 等，不含 GND）线宽：设计流程按 `estimate.rail_currents_a`（运放静态电流 + 接轨电阻支路，×1.5 余量）用 IPC-2221（ΔT=10°C、1 oz 外层）计算，12–100 mil 钳位、细颈 10 mil，无估算时回退 24 mil（也可 `pcb-project --power-currents VCC=0.5` 手填）；丝印位号可能压焊盘（只检测不自动挪位，人工复核）；案例固定布局板 `pcb_build` 目前仅 C1 已通（C2/C3 未定义 `board`），C1 还没有加输入/输出/电源连接器（J1/J2/J3）。
 - **下单前 DFM 自检**：18 项确定性规则（默认嘉立创 1–2 层标准 + IPC-2221/2222 基线）：Gerber 层齐全、BOM 逐行位号/封装/料号、positions.csv、BOM↔坐标位号一致、netlist、板框尺寸、最小线宽、过孔孔径/环宽、插件孔径、铜皮/焊盘到板边距离、贴片角度、GND 铺铜、安装孔、丝印说明、工艺假设；**丝印压焊盘用 Gerber 重叠检测**（`silkcheck.py` 解析 GTO/GBO vs GTS/GBS 开窗，容差 `silk_tol_mm`，超阈值 warn/fail 由 `silk_overlap_fail` 定；位号文字仍无法通过 API 自动挪位，需人工复核）；铜皮到板边距离按矩形板框近似；未做阻焊桥/阻抗/层叠/拼板检查；规则阈值可在 `dfm.DEFAULT_RULES` 调整。
 - **设计层硬约束**：封装优先 0603/0805（非常用封装提醒）、器件数 >25 提醒、面积预算（默认 300 mm²，可解析「面积不超过 N mm²」）、电源轨电容耐压 ≥2×供电电压（依赖 LLM 填 `rating`，缺省/不足提醒）、custom 必须给可搜索料号；BOM 成本：设计完成后经 JLCPCB 公共件价接口查立创实时单价（1–999 档，USD×7.2 折算；缓存 `runs/cache/lcsc_prices.json` 7 天，失败/离线回退经验单价表；部分料号未命中时混算并注明；不查库存/替代料，基础库判断依赖 `JLCPCB Part Class`）；电阻按封装额定功耗（0603 0.1 W / 0805 0.125 W / 1206 0.25 W…，可用 `rating` 覆盖）按 V²/R 做 50% 降额提醒（按整轨电压保守估）；支持“成本≤N元”预算提示。
-- **Web Agent**：需本机运行（`lceda-pro` + `ngspice`）；LLM key 放 `config.local.json` 的 `llm` 段（优先）或环境变量（`DEEPSEEK_API_KEY` 等）；未配置 key 时自由设计会报错（仅 `--design off` 规则解析不依赖 LLM）；`web/server.py` 只监听 `127.0.0.1`；Web 历史默认只展开最新版，旧版在下方「历史版本」组两级展开，**无滚轮切换**。
+- **Web Agent**：需本机运行（`lceda-pro` + `ngspice`）；LLM key 放 `config.local.json` 的 `llm` 段（优先）或环境变量（`DEEPSEEK_API_KEY` 等）；未配置 key 时自由设计与需求细化会报错（仅 `--design off` 规则解析不依赖 LLM）；`web/server.py` 只监听 `127.0.0.1`；Web 历史默认只展开最新版，旧版在下方「历史版本」组两级展开，**无滚轮切换**；需求细化链条（v0.9.4）先由 AI 给规格卡，用户确认/修订后才进入设计，CLI/MCP 暂未提供该前置层，且其时序类方案的下游仿真仍受内联 SPICE 模型能力限制。
 - **多模型（A9/M9）**：**设计层多厂商实测已完成 4 家**（2026-12-29：Kimi `kimi-k3.1-pro` 3/4、DeepSeek `deepseek-v4-pro` 2/4、MiniMax `MiniMax-M4` 2/4、腾讯混元 `hy4` 1/4；同一版本、同一组 4 条自由设计需求，合计 8/16，JSON/Schema 16/16），方法与阻塞厂商见 `docs/MODEL_MATRIX.md`，原始响应归档 `docs/a9_results/20261229/`。A9 工具调用矩阵另有 DeepSeek 2 个 API 模型 + WorkBuddy 宿主 6/6；千问/智谱/火山/百度/阶跃/LongCat 因账号权限、余额或无 Key 未计入成绩。
 - **回写只改器件 `Value`**（原理图/仿真值），BOM 里的 `Supplier Part`（立创料号）仍是原器件料号；真实下单前需把料号也换成同阻值的 E96 料号——列为后续改进。
 - **C3 复验用的 ±2% C0G 为建议规格**（库里 C6476431 为 ±2% 1 nF，C3 现用 C17428932 为 ±5% 10 nF，采购时需换 ±2% 10 nF 或按实测容差）。
