@@ -15,7 +15,7 @@
 | 工作目录 | `C:/Users/yuze/WorkBuddy AI/2026-12-19-22-33-02/lceda-sim-agent` |
 | Web | `E:/python/python.exe web/server.py --port 8765` → `http://127.0.0.1:8765/` |
 
-**启动/重启 Web**：改 `web/index.html|app.js|style.css` 只需刷新（服务端按请求读盘）；改 `web/server.py` 或任何 `src/` 模块需重启进程（先 `netstat -ano | grep 8765` 找 PID → `taskkill //PID <pid> //F` → 后台启动）。旧后台任务失败通知属预期。
+**启动/重启 Web**：改 `web/index.html|app.js|style.css` 只需刷新（服务端按请求读盘）；改 `web/server.py` 或任何 `src/` 模块需重启进程（先 `netstat -ano | grep 8765` 找 PID → `taskkill //PID <pid> //F` → 重启）。旧后台任务失败通知属预期。**长期常驻**用 `web/start_services_silent.vbs`（静默启动 8766 MCP 桥接 + 8765 Web，独立于 WorkBuddy 会话；可放 `shell:startup` 开机自启）——WorkBuddy 的后台任务在会话/应用重启后可能被清理，豆包会报 `10061` 拒绝连接。
 
 **常用命令**：
 

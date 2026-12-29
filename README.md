@@ -429,11 +429,14 @@ python -m lceda_sim_agent agent list
 **非 stdio 客户端（豆包等）：HTTP MCP 桥接（立创EDA + KiCad 工作室 合并）**：
 
 ```bash
-web\start_mcp_http.bat                         # 或: python scripts/mcp_http.py --port 8766
+web\start_mcp_http.bat                         # 可见窗口启动（或: python scripts/mcp_http.py --port 8766）
+web\start_services_silent.vbs                  # 静默启动 MCP 桥接(:8766) + Web UI(:8765)，可放 shell:startup 开机自启
 # 健康检查: http://127.0.0.1:8766/health  → 16 个立创工具 + 27 个 KiCad/工作室工具 = 43 个
 # 合并端点: http://127.0.0.1:8766/mcp         （立创 EDA + KiCad/Studio 全部 43 工具）
 # 单独端点: http://127.0.0.1:8766/mcp/lceda   （仅 16 个立创工具）
 #           http://127.0.0.1:8766/mcp/kicad   （仅 27 个 KiCad/工作室工具）
+# 注意：WorkBuddy 的后台任务在会话/应用重启后可能被清理（表现为豆包报 10061 拒绝连接），
+#       长期使用请用上面的 bat/vbs 以独立进程启动（不依赖 WorkBuddy 会话）。
 ```
 
 - **立创 EDA 工具（16）**：`sim_guide/list_cases/case_info/sim_run/sim_optimize/sim_montecarlo/sim_flow_*/lceda_*/pcb_build/pcb_project`（复用 `mcp_server.py`）。
