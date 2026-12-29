@@ -1,0 +1,5 @@
+# Only needed to build / develop the native desktop launcher (WishBoard.exe).
+# End users of the built exe do not need these packages in their Python runtime.
+pywebview>=5.4
+pyinstaller>=6.0
+Pillow>=10.0

@@ -30,3 +30,9 @@ cases/auto_*/
 
 # local multi-model comparison config (may contain API keys)
 config.models.json
+
+# desktop launcher build artifacts (source of truth: web/wishboard_app.py + scripts/build_desktop.ps1)
+/WishBoard.exe
+/build/
+/dist/
+*.spec
