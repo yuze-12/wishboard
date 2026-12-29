@@ -88,7 +88,7 @@ SYSTEM_PROMPT = """你是资深模拟电路设计工程师，要把用户的自�
   电阻功率按封装降额 50% 使用（0603≈0.1W、0805≈0.125W、1206≈0.25W；可用 "rating":"0.25W" 覆盖），
   接电源轨的电阻/分压/限流电阻先按 V²/R 估最坏功耗，超过封装额定一半就换更大封装或加大阻值；
   电阻/电容优先用 0603/0805 常用封装并尽量复用同一料号；控制器件总数与总面积（能合并就合并，避免无谓堆料）；
-  用户给出成本/预算上限时，按常用基础库料号（0603 阻容 ~0.01-0.02 元、运放 ~0.5-0.8 元）控制 BOM 成本。
+  用户给出成本/预算上限时，按常用基础库料号（0603 阻容 ~0.01-0.02 元、运放 ~0.5-0.8 元）控制 BOM 成本（系统会按立创实时单价 1-999 片档核算器件成本）。
 - 已验证可直接仿真的器件（推荐）：
   * kind "R"/"C"/"L"：value 用 10k / 4.7k / 100nF / 10nF / 10uH 等（不带 Ω/F/H 后缀也可），package 默认 "0603"；
     值尽量取 E24/E96 标准值（立创库能搜到）；理论算出 7.96nF 这类非标值时，改用 8.2nF 或用两个标准值并联/串联，不要直接写非标值；
@@ -216,7 +216,7 @@ def _kind_of(part: Dict[str, Any]) -> str:
     return "custom"
 
 
-def _sanitize(obj: Dict[str, Any], requirement: str) -> Dict[str, Any]:
+def _sanitize(obj: Dict[str, Any], requirement: str, price_map: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
     obj = dict(obj or {})
     name = _slug(obj.get("name") or "circuit")
     if name.startswith("auto_"):
@@ -418,14 +418,23 @@ def _sanitize(obj: Dict[str, Any], requirement: str) -> Dict[str, Any]:
             warns.append(f"{p['ref']}（{p['value']}，{pkg or '0603'} 额定 {prated:g}W）最坏功耗约 {pwr * 1000:.0f}mW，"
                          f"超过 50% 降额限值 {prated * 500:.0f}mW（建议加大阻值或换 0805/1206）")
 
-    # ---- M7: BOM cost estimate (generic LCSC 1-10 pcs prices, NOT a live quote) ----
+    # ---- M7: BOM cost estimate (live LCSC price when price_map has the code, else table) ----
     r_cost = {"0201": 0.004, "0402": 0.006, "0603": 0.01, "0805": 0.015, "1206": 0.03, "1210": 0.05, "2512": 0.12}
     c_cost = {"0201": 0.01, "0402": 0.012, "0603": 0.02, "0805": 0.03, "1206": 0.08, "1210": 0.12}
     l_cost = {"0201": 0.15, "0402": 0.2, "0603": 0.3, "0805": 0.35, "1206": 0.6}
     cost = 0.0
+    live_priced = 0
     for p in out_parts:
         k = p["kind"]
         pkg = str(p.get("package") or "0603").upper().replace(" ", "")
+        pm_ent = (price_map or {}).get(str(p.get("lcsc") or "").strip().upper())
+        if pm_ent and pm_ent.get("rmb") is not None:
+            try:
+                cost += float(pm_ent["rmb"])
+                live_priced += 1
+                continue
+            except Exception:  # noqa: BLE001
+                pass
         if k == "R":
             unit = r_cost.get(pkg, 0.01)
         elif k == "C":
@@ -443,6 +452,12 @@ def _sanitize(obj: Dict[str, Any], requirement: str) -> Dict[str, Any]:
             unit = 0.8
         cost += unit
     bom_cost = round(cost, 2)
+    all_live = live_priced > 0 and live_priced == len(out_parts)
+    if live_priced:
+        cost_note = (f"立创实时单价 1-999 档（USD×7.2 折算，{live_priced}/{len(out_parts)} 个料号命中"
+                     + ("，非实时报价" if not all_live else "，仅含器件不含贴片/运费") + "）")
+    else:
+        cost_note = "估算（1-10 片散买量级经验单价，非实时报价）"
     cb = re.search(r"(?:成本|预算|价格|bom)\D{0,6}?(?:≤|<=|小于|低于|不超过|控制在|预算为?|为)?\s*(\d+(?:\.\d+)?)\s*(?:元|块|rmb)", requirement or "", re.I)
     if cb:
         try:
@@ -452,10 +467,59 @@ def _sanitize(obj: Dict[str, Any], requirement: str) -> Dict[str, Any]:
         except Exception:  # noqa: BLE001
             pass
 
+    # ---- power rail current estimate (feeds PCB power-net width via IPC-2221) ----
+    # Deterministic upper bound from the design itself: op-amp quiescent current per amplifier
+    # (datasheet-class mA values) + resistors that touch a rail (|V|/R to ground, or |V1-V2|/R
+    # between rails; a resistor to a signal/bias node is counted conservatively as V/R), then
+    # x1.5 headroom for load / dynamic current.
+    _iq_ma = (("NE5532", 10.0), ("TL072", 2.5), ("OP07", 1.5))
+    _gnd_names = ("0", "GND", "AGND", "DGND", "VSS")
+    signed_rails: Dict[str, float] = {}
+    for s in out_src:
+        mm = re.search(r"\bDC\s*(-?\d+(?:\.\d+)?)", s.get("spec") or "", re.I)
+        if mm:
+            sv = float(mm.group(1))
+            if abs(sv) >= 1.5:
+                signed_rails[s["pos"]] = sv
+                if s.get("neg") and s["neg"] != "0":
+                    signed_rails[s["neg"]] = sv
+    rail_cur: Dict[str, float] = {}
+    if rails:
+        for net, v in rails.items():
+            if str(net).strip().upper() in _gnd_names:
+                continue
+            ia = 0.0
+            for p in out_parts:
+                pins = out_nets.get(p["ref"]) or {}
+                pn = [str(x) for x in pins.values()]
+                k = p["kind"]
+                if k in ("opamp_dual", "opamp_single"):
+                    if net in pn:
+                        val = str(p.get("value") or "").upper()
+                        iq = next((q for kk, q in _iq_ma if val.startswith(kk)), 3.0)
+                        ia += (2 if k == "opamp_dual" else 1) * iq / 1000.0
+                elif k == "R" and net in pn and len(pn) >= 2:
+                    rv = parse_value(p.get("value") or "")
+                    if not rv or rv <= 0:
+                        continue
+                    other = [x for x in pn if x != net]
+                    is_gnd = all(str(x).strip().upper() in _gnd_names for x in other)
+                    if is_gnd:
+                        ia += v / rv
+                    elif len(other) == 1 and other[0] in rails:
+                        ia += abs(signed_rails.get(net, v)
+                                  - signed_rails.get(other[0], rails[other[0]])) / rv
+                    else:
+                        ia += v / rv
+            rail_cur[net] = round(ia * 1.5, 3)
+
     obj["estimate"] = {"parts": len(out_parts), "area_mm2": round(area, 1), "area_budget_mm2": budget,
                        "supply_v": vmax, "max_resistor_power_w": round(max_r_p, 4),
                        "max_resistor_power_ref": max_r_ref, "bom_cost_rmb": bom_cost,
-                       "bom_cost_note": "估算（1-10 片散买量级经验单价，非实时报价）"}
+                       "bom_cost_note": cost_note,
+                       "bom_cost_source": "live" if live_priced else "table",
+                       "bom_cost_live_parts": live_priced,
+                       "rail_currents_a": {k: v for k, v in rail_cur.items() if v > 0}}
     return obj
 
 
@@ -1005,6 +1069,19 @@ def design_case(requirement: str, cases_dir: str, runs_dir: str, run_dir: Option
                 pass
         raise RuntimeError("free-form design failed within max_iter: " + (last_error or "constraints not met")
                            + " | last metrics: " + json.dumps(history[-1].get("metrics") or history[-1], ensure_ascii=False)[:400])
+
+    # live LCSC unit prices for the BOM cost estimate (best effort, disk-cached, offline-safe;
+    # falls back to the experience price table inside _sanitize when nothing is returned)
+    try:
+        from . import pricing as _pricing
+        _pm = _pricing.lookup_lcsc_prices([p.get("lcsc") for p in (final_obj.get("parts") or [])],
+                                          log=lambda *a, **k: None)
+        if _pm:
+            final_obj = _sanitize(final_obj, req, price_map=_pm)
+            log(f"[design] live LCSC prices: {len(_pm)} codes -> bom_cost_rmb="
+                f"{final_obj['estimate'].get('bom_cost_rmb')} ({final_obj['estimate'].get('bom_cost_note')})")
+    except Exception as _e:  # noqa: BLE001
+        log(f"[design] price lookup skipped: {_e}")
 
     case_id = last_case_id or f"auto_{final_obj['name']}"
     case_dir = os.path.join(cases_dir, case_id)

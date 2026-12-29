@@ -13,6 +13,7 @@ into cases/<id>/project/ so the repository contains the finished board.
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import time
@@ -21,6 +22,20 @@ from typing import Any, Dict, List, Optional
 
 from . import apply as ap
 from .lceda import Lceda
+
+
+def ipc2221_width_mil(current_a: float, delta_t_c: float = 10.0, copper_oz: float = 1.0,
+                      external: bool = True) -> float:
+    """Trace width (mil) for a current per IPC-2221: A[mil^2] = (I/(k*dT^0.44))^(1/0.725),
+    width = A/t with k=0.048 (external) / 0.024 (internal), t[mil] = 1.378*copper_oz.
+    Rounded up to whole mil and clamped to [12, 100] mil (power nets stay above signal width
+    and below a sane upper bound for a 2-layer board)."""
+    if current_a is None or current_a <= 0:
+        return 12.0
+    k = 0.048 if external else 0.024
+    area = (float(current_a) / (k * (float(delta_t_c) ** 0.44))) ** (1.0 / 0.725)
+    width = area / (1.378 * float(copper_oz))
+    return float(min(100.0, max(12.0, math.ceil(width))))
 from .util import dump_json
 
 
@@ -249,6 +264,7 @@ def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Opti
                      mounting_holes: bool = True, mounting_hole_mm: float = 3.0,
                      mounting_inset_mm: float = 2.5, pour: bool = True, pour_net: str = "GND",
                      pour_layer: int = 2, power_width_mil: float = 24.0, power_neck_mil: float = 10.0,
+                     power_currents: Optional[Dict[str, float]] = None,
                      log=print) -> Dict[str, Any]:
     """Generic PCB pipeline for ANY JLCEDA Pro project (no case.json / board layout needed).
 
@@ -334,14 +350,26 @@ def pcb_from_project(project: str, out_dir: Optional[str] = None, width_mm: Opti
         log(f"[auto] components={auto.get('count')} layout={auto.get('layout')} ({auto.get('layout_ms')} ms) "
             f"board={auto.get('board', {}).get('width_mm'):.1f}x{auto.get('board', {}).get('height_mm'):.1f} mm")
         log("[route] autoroute + DRC ...")
+        # per-net power width from estimated rail currents (IPC-2221, 10 C rise, 1 oz external);
+        # nets without a current estimate fall back to power_width_mil (fixed default 24 mil).
+        pw_by_net: Dict[str, float] = {}
+        for _net, _ia in (power_currents or {}).items():
+            try:
+                _ia_f = float(_ia)
+            except Exception:  # noqa: BLE001
+                continue
+            if str(_net).strip() and _ia_f > 0:
+                pw_by_net[str(_net).strip()] = ipc2221_width_mil(_ia_f)
         rargs = {"timeout_s": int(timeout_s), "rules": dict(route_rules or {}), "skip_nets": [],
-                 "power_width_mil": float(power_width_mil or 0), "power_neck_mil": float(power_neck_mil or 10)}
+                 "power_width_mil": float(power_width_mil or 0), "power_neck_mil": float(power_neck_mil or 10),
+                 "power_widths": pw_by_net}
         route = lc.invoke_file(sid, "pcb_route.js", rargs, timeout_ms=(int(timeout_s) + 120) * 1000)
         best = {"auto": auto, "route": route, "spread": float(spread)}
         attempts = [{"spread": float(spread), "drc_passed": bool(route.get("drc_passed")),
                      "drc_total": route.get("drc_total")}]
         log(f"[route] autoroute={route.get('autoroute')} route_ms={route.get('route_ms')} "
-            f"power_nets={route.get('power_nets')} width={route.get('power_width_mil')} "
+            f"power_nets={route.get('power_nets')} plan={route.get('power_widths_plan')} "
+            f"width={route.get('power_width_mil')} currents={power_currents or {}} "
             f"drc_passed={route.get('drc_passed')} drc_total={route.get('drc_total')} {route.get('writeback', '')}")
         # retry matrix: spread x {1, 1.35} with layout rules, final attempt without rules (spread x 1.6);
         # keep the layout/route with the fewest DRC violations.

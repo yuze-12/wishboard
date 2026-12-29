@@ -31,6 +31,8 @@
 | 2026-12-29 上午 | 用户要求“把可提升点总结成报告，然后一步一步解决” → `docs/IMPROVEMENTS.md`（G1–G8、M1–M9、P0/P1/P2）；随后要求按“开源→成熟理论→前沿论文”逐步骤调研 → `docs/RESEARCH_STEPS.md` | `96bf52e`、`3ad98ee` |
 | v0.9.1 | M1/M3 DFM 自检、M2 BOM/LCSC 校验、M4 去耦电容布局、M6 布线重试、M7 设计约束、M8 回归脚本 | `3693dc8` |
 | v0.9.2 | 用户要求“全部补齐，不要遗漏任何一项”：M4 连接器靠边/安装孔/布局锁定、M5 深入验证（结论平台限制）、M7 面积预算+耐压降额、M8 全量回归 6/6、设计层诊断修复、M9 多模型脚手架 | `812b601` |
+| 2026-12-29 下午（交接后第一轮） | M4–M7 收尾：M5 GND 铺铜（`pcb_PrimitiveFill`+缝合过孔，DRC 回滚）+ 丝印 Gerber 重叠检测、M4 连接器朝外/安装孔避让缩孔/模板 layout、M6 电源网 24/10 mil、M7 电阻 50% 降额 + BOM 经验成本；文档/`sim_guide` 同步；开机自启快捷方式 | `17a030f`、`68ae78f` |
+| v0.9.3 | HTTP MCP 桥（43 工具）+ 隐藏启动器；桥加固（去 CORS 通配 / tools/call 按 server 串行锁 / 慢调用耗时日志）；电源线宽按估算电流用 IPC-2221（`estimate.rail_currents_a`）；BOM 成本接 JLCPCB 实时单价（缓存 `runs/cache/lcsc_prices.json`，离线回退经验表）；`pcb_project` MCP 加 `pour` 开关；带 J1/J2 排针案例实机验证（连接器贴边 180/270、DRC 0、铺铜 91%） | 本次提交 |
 
 ---
 

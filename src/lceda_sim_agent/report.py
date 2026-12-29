@@ -237,7 +237,14 @@ def render(info: Dict[str, Any]) -> str:
         if pcb.get("power_nets"):
             obs = pcb.get("power_widths") or {}
             obs_txt = "、".join(f"{k} {float(v):g} mil" for k, v in obs.items()) or "（未统计）"
-            L.append(f"- 电源网络加粗：{'、'.join(pcb['power_nets'])} 目标 {pcb.get('power_width_mil')} mil"
+            plan = pcb.get("power_width_plan") or {}
+            cur = pcb.get("power_currents") or {}
+            if plan:
+                tgt = "、".join(f"{k} {float(v):g} mil" + (f"（估 {float(cur[k]) * 1000:.0f} mA）"
+                                                          if k in cur else "") for k, v in plan.items())
+            else:
+                tgt = f"{pcb.get('power_width_mil')} mil"
+            L.append(f"- 电源网络加粗：{'、'.join(pcb['power_nets'])} 目标 {tgt}"
                      f"（实测线宽：{obs_txt}）")
         pour = pcb.get("pour")
         if pour:

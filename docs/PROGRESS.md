@@ -606,3 +606,12 @@ ngspice 批处理运行；AC/TRAN；指标函数库；spec 与门禁；C1 跑通
 - `mcp_server.py` `guide()` 文案同步 M4–M7 现状：`limits` 不再写“未做铺铜/安装孔”，改为铺铜(Fill+缝合过孔/`--no-pour` 可关)、安装孔避让缩孔、连接器靠边朝外、电源网 24/10 mil、电阻 50% 降额、BOM 经验成本、丝印仅 Gerber 检测不挪位；`purpose` 补连接器朝外/电源加粗/铺铜/安装孔；修正“MCP 的 sim_* 工具仍基于 3 个模板案例”为“sim_* 与 pcb_build 基于模板，pcb_project 支持任意工程”。已复制到 WorkBuddy 插件包 `server/mcp_server.py`（未改 TOOLS/call_tool，VERSION 仍 0.9.2）。
 - README（C1 限制段、已知限制 PCB/DFM/设计层三条）、`docs/handover/01_BRIEF.md`（第 5 节 M4–M7 状态表）、`docs/handover/04_CHAT_MEMORY.md`（M5 铺铜决策 + 第 7 节遗留）同步为 M4–M7 已完成状态。
 - 开机自启：Windows 启动文件夹快捷方式 `WishBoard Services.lnk` → `wscript.exe web\start_services_silent.vbs`，冷启动实测可拉起 8766/8765（health ok 43 tools）。
+
+
+### v0.9.3 提升轮（2026-12-29，接手后第三轮）
+- **HTTP 桥加固（`scripts/mcp_http.py`）**：去掉 `Access-Control-Allow-Origin: *`（本机 8766 只服务桌面连接器，防任意网页跨域调用）；`tools/call` 按 server 模块（lceda / kicad）各一把 `threading.Lock` 串行化，避免并行调用撞同一 LCEDA 会话；>5 s 或排队 >1 s 的调用写耗时日志。重启 8766 后 `/health` version=0.9.3 tools=43，`pcb_project` schema 多 `pour`，并发两个 lceda 调用正常。
+- **电源线宽按电流（M6 补全）**：`designflow._sanitize` 新增 `estimate.rail_currents_a`（运放静态电流/放大器 + 接轨电阻 |V|/R 或轨间 |V1-V2|/R，×1.5 余量，按 signed rails 算压差）；`pcb.ipc2221_width_mil(I, ΔT=10°C, 1 oz 外层)`（12–100 mil 钳位）；`pcb_route.js` 接受 `power_widths{net:mil}` 按 net 分组 net class；`pcb_from_project(power_currents=...)`、`cli --power-currents VCC=0.5`；`agentflow.do_pcb` 自动传 `estimate.rail_currents_a`；report 第 8 节显示「目标 VCC 12 mil（估 30 mA）」+ 实测线宽。
+- **成本估算升级（M7 补全）**：新增 `pricing.py`：JLCPCB 公共件价接口 `selectSmtComponentList` 查立创 1–999 档 USD 单价 ×7.2 折 RMB，磁盘缓存 `runs/cache/lcsc_prices.json`（TTL 7 天；网络失败保留旧价），`design_case` 通过后按料号查询并重跑 `_sanitize(price_map=...)` 刷新 `bom_cost_rmb` / `bom_cost_note` / `bom_cost_source=live` / `bom_cost_live_parts`，未命中料号回退经验表并注明 x/y 命中；`SYSTEM_PROMPT` 成本提示同步。
+- **MCP**：`mcp_server.py` `pcb_project` 新增 `pour` 布尔参数（默认 true，false 追加 `--no-pour`）；VERSION 0.9.2→0.9.3（`__init__.py` 同步；插件包 `server/mcp_server.py` 复制同步、plugin.json 1.5.1→1.5.2）。
+- **单测**：新增 `tests/test_v093.py` 6 项（IPC 公式、轨道电流估算/轨间电阻、价格缓存+离线回退、实时价 _sanitize、MCP 版本/pour schema）；离线套件 49 项通过。
+- **连接器实机验证**：需求「NE5532 反相放大 -2 ±12V + 输入/输出 2.54mm 2P 排针 J1/J2」走完整 `agent run --auto-approve`：设计 3 轮通过，10 器件（J1/J2 立创 C9900022687）、PCB DRC 0、`moved_connectors=[J1 bottom rot180, J2 left rot270]`、铺铜 91%、丝印 0 重叠、DFM 17 pass / 1 warn（安装孔 DRC 回滚）/ 0 fail；实时价 10/10 命中（BOM 148.06 元，因 LLM 选了 C2073738 精密电阻 6.62 USD/颗——实时价如实反映）；电源 12/12 mil（估 30 mA）；`rotated=true` 分支该案例未触发（两连接器自动布局后已朝外）。

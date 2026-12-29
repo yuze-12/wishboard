@@ -8,11 +8,18 @@ await eda.pcb_Document.clearRouting();
 await new Promise(r => eda.sys_Timer.setTimeoutTimer('w0', 500, r));
 const t0 = Date.now();
 // M6: widen power rails. Detect power nets from pads and hand them to the ultra-fast engine
-// as a net class (width = power_width_mil, neck = power_neck_mil for pad entry).
+// as net class(es): per-net width from a.power_widths (mil, keyed by net name, from
+// IPC-2221 current estimate) or the fallback a.power_width_mil (default 24 mil).
 const engineConfig = { rules: rules, keepExisting: true, skipNets: a.skip_nets || [] };
 const powerNets = [];
+const powerPlan = {};
+const widthByNet = {};
+for (const [k, v] of Object.entries(a.power_widths || {})) {
+  const w = Number(v || 0);
+  if (w > 0) widthByNet[String(k).trim().toUpperCase()] = w;
+}
 const pw = Number(a.power_width_mil || 0);
-if (pw > 0) {
+if (pw > 0 || Object.keys(widthByNet).length) {
   const isPower = (n) => {
     const s = String(n || '').trim().toUpperCase();
     if (!s) return false;
@@ -34,10 +41,18 @@ if (pw > 0) {
     }
   } catch (e) {}
   if (powerNets.length) {
-    const neck = Number(a.power_neck_mil || 0) || Math.min(Number(rules.clearance || 10), pw);
-    engineConfig.classes = [{
-      name: 'power', nets: powerNets, width: pw, neck: neck, priority: 3,
-    }];
+    const neckDefault = Number(a.power_neck_mil || 0) || 10;
+    const groups = {};
+    for (const n of powerNets) {
+      const w = widthByNet[String(n).trim().toUpperCase()] || pw;
+      if (!(w > 0)) continue;
+      powerPlan[n] = w;
+      (groups[w] = groups[w] || []).push(n);
+    }
+    engineConfig.classes = Object.keys(groups).map((w) => ({
+      name: 'power_' + w, nets: groups[w], width: Number(w),
+      neck: Math.min(neckDefault, Number(w)), priority: 3,
+    }));
   }
 }
 const job = await eda.pcb_Document.startAutoRouting({
@@ -71,7 +86,8 @@ const violations = detail && detail.violations ? detail.violations : [];
 return {
   autoroute: st.state,
   power_nets: powerNets,
-  power_width_mil: powerNets.length ? pw : 0,
+  power_widths_plan: powerPlan,
+  power_width_mil: Object.keys(powerPlan).length ? Math.max(...Object.values(powerPlan)) : 0,
   route_ms: Date.now() - t0,
   writeback: writeback,
   drc_passed: passed,

@@ -667,8 +667,9 @@ def resume_agent(run_id: str, cases_dir: str, runs_dir: str, approve: bool = Tru
                                 locked_from = "template"
                     except Exception:  # noqa: BLE001
                         locked = None
+                rail_cur = ((state.get("design") or {}).get("estimate") or {}).get("rail_currents_a") or None
                 gres = pcbmod.pcb_from_project(ap.eprj_path(case), out_dir=out_dir, log=lambda *a, **k: None,
-                                               locked_positions=locked)
+                                               locked_positions=locked, power_currents=rail_cur)
                 if gres.get("passed") and (gres.get("inspect") or {}).get("components"):
                     try:
                         positions = {c["ref"]: {"x": c["x"], "y": c["y"], "rotation": c["rotation"],
@@ -708,6 +709,8 @@ def resume_agent(run_id: str, cases_dir: str, runs_dir: str, approve: bool = Tru
                        "pour": (gres.get("stages") or {}).get("pour"),
                        "power_nets": route.get("power_nets") or [],
                        "power_width_mil": route.get("power_width_mil"),
+                       "power_width_plan": route.get("power_widths_plan") or {},
+                       "power_currents": rail_cur or {},
                        "power_widths": route.get("power_widths") or {},
                        "layout_locked": bool(locked), "layout_locked_from": locked_from,
                        "footprint": {"assigned": fp.get("assigned") or [], "kept": fp.get("kept"),

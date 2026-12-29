@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # server inside the plugin folder and points LCEDA_SIM_ROOT / LCEDA_SIM_PYTHON here.
 ROOT = os.environ.get("LCEDA_SIM_ROOT") or HERE
 PY = os.environ.get("LCEDA_SIM_PYTHON") or sys.executable
-VERSION = "0.9.2"
+VERSION = "0.9.3"
 
 if os.name == "nt":
     _si = subprocess.STARTUPINFO()
@@ -393,6 +393,7 @@ TOOLS = [
          "footprint_map": {"type": "object", "additionalProperties": {"type": "string"}, "description": "manual overrides for parts that cannot be auto-matched, e.g. {\"R7\": \"C25804\"}; takes priority over auto matching"},
          "layout_rules": {"type": "boolean", "default": True, "description": "rule-based placement: decoupling caps near IC power pins, connectors at board edge (default true)"},
          "mounting_holes": {"type": "boolean", "default": True, "description": "add NPTH mounting holes (default 3.0 mm, inset 2.5 mm) at free board corners; DRC-checked with rollback"},
+         "pour": {"type": "boolean", "default": True, "description": "add GND solid copper pour (bottom layer) + stitching vias after routing; DRC-checked with rollback (default true)"},
          "step": {"type": "boolean", "default": False}},
          "required": ["project"]}},
 ]
@@ -518,6 +519,8 @@ def call_tool(name, a):
             argv.append("--no-layout-rules")
         if a.get("mounting_holes") is False:
             argv.append("--no-mounting-holes")
+        if a.get("pour") is False:
+            argv.append("--no-pour")
         if a.get("step"):
             argv.append("--step")
         data, err = run_cli(argv, timeout=900)

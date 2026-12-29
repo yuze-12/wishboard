@@ -297,6 +297,7 @@ def cmd_pcb_project(args):
                            mounting_hole_mm=getattr(args, "mounting_hole_mm", 3.0),
                            mounting_inset_mm=getattr(args, "mounting_inset_mm", 2.5),
                            pour=(not getattr(args, "no_pour", False)),
+                           power_currents=(_parse_fp_map(getattr(args, "power_currents", None)) or None),
                            log=(lambda *a, **k: None) if args.json else print)
     if args.json:
         keys = ("name", "project", "passed", "error", "seconds", "board", "drc_passed", "files", "fab_zip",
@@ -509,6 +510,9 @@ def main(argv=None):
     sp.add_argument("--mounting-hole-mm", type=float, default=3.0, help="mounting hole diameter in mm (default 3.0)")
     sp.add_argument("--mounting-inset-mm", type=float, default=2.5, help="mounting hole center inset from board edge in mm (default 2.5)")
     sp.add_argument("--no-pour", action="store_true", help="do not add the GND copper pour (solid copper Fill + stitching via) after routing")
+    sp.add_argument("--power-currents", default=None,
+                    help="estimated rail currents for IPC-2221 power-net width, e.g. VCC=0.05,VEE=0.05 (amps); "
+                         "nets not listed use --power-width-mil default")
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(fn=cmd_pcb_project)
 

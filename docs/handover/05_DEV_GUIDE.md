@@ -113,7 +113,7 @@ E:/python/python.exe scripts/mcp_http.py --port 8766   # HTTP MCP 桥接（豆�
 ## 6. 提交与文档习惯
 
 - 每次改动：更新 `docs/PROGRESS.md`（追加小节）、必要时 `docs/IMPROVEMENTS.md` 状态表；提交信息写清范围（如 `Manufacturability M4/M5/...; v0.9.2`）。
-- 版本号：`src/lceda_sim_agent/__init__.py` 与 `mcp_server.py::VERSION` 同步（当前 0.9.2）。
+- 版本号：`src/lceda_sim_agent/__init__.py` 与 `mcp_server.py::VERSION` 同步（当前 0.9.3）。
 - 新增测试：放 `tests/test_agent_flow.py`（无 LCEDA）或 `tests/test_pcb.py`（实时）；测试名要能看出验证点。
 - 文档索引：`README.md` 已链接 `docs/PROGRESS.md`、`IMPROVEMENTS.md`、`RESEARCH_STEPS.md`、`docs/handover/README.md`（提交交接材料时记得把 handover 链接补到 README）。
 

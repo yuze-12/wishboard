@@ -2,8 +2,10 @@
 """Streamable-HTTP bridge for mcp_server.py (for clients that do not support stdio, e.g. 豆包).
 
 Doubao's custom connector UI asks for: 服务器名称 / 传输类型 HTTP / 服务器 URL / 自定义 Headers.
-It speaks MCP over Streamable HTTP (POST JSON-RPC to /mcp).  This script exposes the same
-16 tools as mcp_server.py on http://127.0.0.1:8766/mcp (local only).
+It speaks MCP over Streamable HTTP (POST JSON-RPC to /mcp).  This script exposes the lceda
+tools (mcp_server.py) plus, when present, the KiCad studio MCP tools on http://127.0.0.1:8766/mcp
+(local only; /mcp/lceda and /mcp/kicad restrict to one server).  No wildcard CORS header is sent
+and tools/call is serialized per server module (see CALL_LOCKS).
 
 Usage:
   E:/python/python.exe scripts/mcp_http.py --port 8766
@@ -19,6 +21,7 @@ import argparse
 import json
 import os
 import sys
+import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -53,6 +56,11 @@ for _srv_name, _mod in SERVERS.items():
         _n = _t.get("name")
         if _n and _n not in TOOL_OWNER:
             TOOL_OWNER[_n] = _srv_name
+
+# Hardening (2026-12-29): one in-flight tools/call per server module.  The LCEDA desktop
+# session is a single shared GUI instance, so concurrent heavy calls (pcb_project / sim_*)
+# from a client that parallelises tool calls would collide; queue them instead.
+CALL_LOCKS = {name: threading.Lock() for name in SERVERS}
 
 
 def _servers_for_path(path: str):
@@ -101,9 +109,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept, Mcp-Session-Id, Authorization")
-        self.send_header("Access-Control-Allow-Methods", "POST, GET, DELETE, OPTIONS")
+        # NOTE: no Access-Control-Allow-Origin here on purpose.  The bridge is a local-only
+        # (127.0.0.1) MCP endpoint for desktop connectors; a wildcard CORS header would let any
+        # web page the user visits POST JSON-RPC to it.  Native HTTP clients don't need CORS.
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -174,7 +182,13 @@ class Handler(BaseHTTPRequestHandler):
                     if owner not in active:
                         raise RuntimeError(f"tool {name!r} not available on this endpoint ({','.join(active)})")
                     _log(f"tools/call [{owner}] {name} args={json.dumps(params.get('arguments') or {}, ensure_ascii=False)[:200]}")
-                    resp = SERVERS[owner].handle(m)
+                    t_in = time.time()
+                    with CALL_LOCKS[owner]:
+                        waited = time.time() - t_in
+                        resp = SERVERS[owner].handle(m)
+                        took = time.time() - t_in - waited
+                    if waited > 1.0 or took > 5.0:
+                        _log(f"tools/call [{owner}] {name} done: took={took:.1f}s queued={waited:.1f}s")
                 elif method in ("notifications/initialized", "initialized"):
                     resp = None
                 elif method == "ping":
